@@ -82,7 +82,7 @@ export const STEPS: Step[] = [
     id: "admin-emails", on: (c) => !!c.admin, title: "Set the admin emails", who: "human",
     why: "An admin is a signed-in user with a verified email on this list. Unset means no admins and `/admin` answers 404. The local `.env` value is the placeholder `@example.com`.",
     action: "`void secret put ADMIN_EMAILS` (masked prompt), or run the wizard", capture: "ADMIN_EMAILS",
-    click: ["Your own email, or several separated by commas.", "No quotes, $, # or backslashes."],
+    click: ["Your own email, or several separated by commas.", "No quotes, $, # or backslashes.", "Adding an address that already has an account later: have its owner run Forgot password first (or delete the account), so nobody else keeps a password or session on it."],
     verify: `${SECRET_LIST} ADMIN_EMAILS`, covers: ["ADMIN_EMAILS"],
   },
   {

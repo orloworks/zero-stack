@@ -45,7 +45,7 @@ tests/
    in `src/versions.ts` (empty since create-void 1.11.0; see `docs/facts.md`).
 8. Write the routing block into `AGENTS.md` and a `.mcp.json` with the Cloudflare Docs
    MCP (`https://docs.mcp.cloudflare.com/mcp`). Re-run `bun install` if deps changed.
-9. Svelte only (react, vue and solid output is unchanged, byte for byte; the one exception is #156, the `--shadcn` alias fix, which changes `vite.config.ts` for every framework). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
+9. Svelte only (react, vue and solid output is unchanged, byte for byte; the one exception is #156, the `--shadcn` alias fix, which changes react's `vite.config.ts`; `--shadcn` is react only). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
    before it, add the notice to every scaffold-owned file (`src/ownership.ts`: one path rule; a comment on line 1, on line 2 under a shebang, an HTML comment in a svelte or markdown file; none in JSON)
    and add `.zero-stack/upgrade-tmp` to the app's `.gitignore`; after it, write `.zero-stack/manifest.json` and `.zero-stack/base.json` (`src/manifest.ts`).
 
@@ -273,7 +273,7 @@ in `AGENTS.md`.
     `/verify-email` answers as for an invalid token, and `/send-verification-email` mails the set-password link with the usual
     response. A successful reset marks the user verified and ends every session (`revokeSessionsOnPasswordReset`), so only the inbox
     owner gets in. Unlisted addresses keep today's sign-up, sign-in and verify link. Limit: a provider you add that marks an email
-    verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Success copy says
+    verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Second limit: these rules cover only accounts that are unverified when their address is on the list. Before you add an address that already has a verified account, have its inbox owner run Forgot password (the reset replaces the password and ends every session) or delete the account; otherwise whoever signed it up keeps their password and sessions, now as an admin. Success copy says
     "requested", never "sent". Every form uses `runAction` (`src/lib/admin-action.ts`: pending, done, done-unaudited, error).
   - **Send link**: `POST /api/admin/users/:id/send-link` calls `requestPasswordReset` on the server (no Turnstile token
     needed) and audits it, and refuses a missing or foreign `Origin` with 403; with `--invite-only` an unverified user's link is mailed as "Set your password".
