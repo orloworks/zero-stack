@@ -116,6 +116,10 @@ export async function scaffold(config: Config, targetDir: string, exec: Run = ru
       addNotices(targetDir);
     }
     // create-void output fails its own `vp check` on formatting (docs/facts.md).
+    // Lint fixes go in a pass of their own first: in a single `vp check --fix`, fixes that add lines (split type imports) leave the
+    // type-aware rules reporting against the old lines, so every disable comment below a split reads as unused (Vite+ 1.8.0).
+    // That pass's exit is ignored; the check after it is the gate.
+    await exec([join(targetDir, "node_modules/.bin/vp"), "lint", "--fix"], targetDir).catch(() => undefined);
     await exec([join(targetDir, "node_modules/.bin/vp"), "check", "--fix"], targetDir);
     if (record) writeRecord(targetDir, config);
   } catch (e) {
