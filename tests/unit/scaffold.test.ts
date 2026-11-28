@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync, chmodSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { installShadcn } from "../../src/installers/shadcn";
+import { installLint } from "../../src/installers/lint";
 import { installZodRpc } from "../../src/installers/zod-rpc";
 import { installTailwind } from "../../src/installers/tailwind";
 import { scaffold } from "../../src/pipeline";
@@ -40,6 +41,9 @@ test("wrong Node version exits 1 with the supported range", () => {
   expect(r.stderr.toString()).toContain("^24.22 || >=26.12");
 });
 
+// Shaped like create-void 1.12's vite.config.ts: the lint layer anchors on `export default defineConfig(` and `extends: [cloudflare],`.
+const VITE = 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";\nimport { defineConfig } from "vite-plus";\n\nexport default defineConfig({\n  lint: {\n    extends: [cloudflare],\n  },\n  plugins: [],\n});\n';
+
 function seeded(agents: string, scripts: object = { postinstall: "void prepare" }) {
   const dir = join(tmp(), "app");
   return {
@@ -49,6 +53,7 @@ function seeded(agents: string, scripts: object = { postinstall: "void prepare" 
       mkdirSync(join(dir, "routes/api"), { recursive: true });
       writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts, dependencies: {}, devDependencies: {} }));
       writeFileSync(join(dir, "AGENTS.md"), agents);
+      writeFileSync(join(dir, "vite.config.ts"), VITE);
     },
   };
 }
@@ -93,7 +98,7 @@ test("shadcn's @ alias is a file path, so a folder name with a space still resol
   mkdirSync(join(dir, "pages"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: {}, devDependencies: {} }));
   writeFileSync(join(dir, "tsconfig.json"), tsconfig());
-  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite";\nexport default defineConfig({\n});\n');
+  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite-plus";\nexport default defineConfig({\n});\n');
   writeFileSync(join(dir, "pages/style.css"), "");
   writeFileSync(join(dir, "pages/index.tsx"), 'import "./style.css";\n<h1>Welcome to Void</h1>\n');
   installShadcn(dir);
@@ -108,8 +113,17 @@ test("shadcn fails hard when vite.config.ts has no defineConfig import to anchor
   mkdirSync(join(dir, "pages"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: {}, devDependencies: {} }));
   writeFileSync(join(dir, "tsconfig.json"), tsconfig());
-  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite-plus";\nexport default defineConfig({\n});\n');
+  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite";\nexport default defineConfig({\n});\n');
   expect(() => installShadcn(dir)).toThrow(/vite\.config\.ts/);
+});
+
+test("without a terminal and without --framework the CLI builds svelte", () => {
+  const dir = join(tmp(), "app");
+  // --shadcn is React only, so the refusal names the framework the CLI picked, before anything is created.
+  const r = Bun.spawnSync([process.execPath, "src/index.ts", dir, "--shadcn"]);
+  expect(r.exitCode).toBe(1);
+  expect(r.stderr.toString()).toContain("--shadcn requires --framework react (got svelte)");
+  expect(existsSync(dir)).toBe(false);
 });
 
 test("zodRpc adds zod, the validated route and the typed client sample", async () => {
@@ -721,4 +735,17 @@ test("--admin on a schema without the expected import is the anchor error", asyn
   const { dir, run } = adminApp({}, 'export const x = 1;\n');
   await expect(run()).rejects.toThrow(/Anchor .* not found in db\/schema\.ts \(create-void@\d/);
   expect(existsSync(dir)).toBe(false);
+});
+
+test("the lint layer extends Cloudflare's config with zero-stack's rules, and a changed vite.config.ts is a hard error", () => {
+  const dir = tmp();
+  writeFileSync(join(dir, "vite.config.ts"), VITE);
+  installLint(dir);
+  const vite = readFileSync(join(dir, "vite.config.ts"), "utf8");
+  expect(vite).toContain("extends: [cloudflare, zeroStack],");
+  expect(vite.indexOf("const zeroStack = {")).toBeLessThan(vite.indexOf("export default defineConfig("));
+  for (const rule of ['"no-console": "off"', 'curly: "off"', '"@nkzw/no-instanceof": "off"', '"typescript/no-unsafe-call": "off"', 'files: ["tests/**", "**/*.test.ts"]']) expect(vite).toContain(rule);
+  expect(() => installLint(dir)).toThrow(/Anchor "extends: \[cloudflare\],"/); // run twice: the anchor is gone
+  writeFileSync(join(dir, "vite.config.ts"), 'export default defineConfig({\n  lint: {},\n});\n');
+  expect(() => installLint(dir)).toThrow(/Anchor "extends: \[cloudflare\]," not found in vite\.config\.ts \(create-void@\d/);
 });

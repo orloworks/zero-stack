@@ -16,6 +16,7 @@ const fake = (dir: string) => async (cmd: string[]) => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { postinstall: "void prepare" } }));
     writeFileSync(join(dir, "AGENTS.md"), "# Void\nvoid section\n<!--/injected-by-void-->\n");
     writeFileSync(join(dir, "tsconfig.json"), '{"include":["src"]}');
+    writeFileSync(join(dir, "vite.config.ts"), 'export default defineConfig({\n  lint: {\n    extends: [cloudflare],\n  },\n});\n');
   }
 };
 

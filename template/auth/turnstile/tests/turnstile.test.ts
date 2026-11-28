@@ -81,7 +81,7 @@ it("dispose before the script loads cancels the render and ignores a late load",
   ts.dispose();
   (globalThis as any).window.turnstile = fake;
   scripts[0].onload();
-  await new Promise((r) => setTimeout(r, 20));
+  await new Promise((r) => { setTimeout(r, 20); });
   expect(fake.render).not.toHaveBeenCalled();
   expect(onError).not.toHaveBeenCalled();
 });

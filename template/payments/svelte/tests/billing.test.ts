@@ -43,7 +43,7 @@ const { cancelSubscriptions, currentPlan, deleteSubscriptionRows, NEEDS_CARD, pr
 const sqlite = ((await import("void/db")) as unknown as { sqlite: { exec: (s: string) => void } }).sqlite;
 const setRows = (...rows: string[]) => sqlite.exec(`delete from subscription; ${rows.map((r) => `insert into subscription (id, plan, referenceId, stripeCustomerId, stripeSubscriptionId, status) values ${r};`).join(" ")}`);
 const c = () => ({ req: { raw: new Request("http://localhost/") } }) as never;
-const status = async (p: Promise<unknown>) => ((await p.then(() => ({ status: 200 }), (e) => e)) as { status: number }).status;
+const status = async (p: Promise<unknown>) => ((await p.then(() => ({ status: 200 }), (e: unknown) => e)) as { status: number }).status;
 
 const row = (r: Partial<SubscriptionRow>): SubscriptionRow => ({ plan: "pro", status: "active", periodEnd: new Date("2026-12-24T00:00:00Z"), trialEnd: null, cancelAtPeriodEnd: false, cancelAt: null, ...r });
 
@@ -53,7 +53,7 @@ it("the plan helpers: unique lookup keys, and the plugin's shape", () => {
 });
 
 it("billingView: what the Billing page shows for each status", () => {
-  const cases: [SubscriptionRow[], object][] = [
+  const cases: [Array<SubscriptionRow>, object][] = [
     [[], { state: "none", canSubscribe: true, canManage: false }],
     [[row({ status: "incomplete" }), row({ status: "incomplete_expired" })], { state: "none", canSubscribe: true }],
     [[row({})], { state: "active", plan: "pro", date: "Dec 24, 2026", canSubscribe: false, canManage: true }],
@@ -113,7 +113,7 @@ function guardClient(o: { sessions?: string[]; expireFails?: boolean; createFail
   return { client, made, keys, calls };
 }
 const guardUser = (extra: object = {}) => ({ id: "u9", email: "u9@example.com", name: "U9", ...extra });
-const prepareCode = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e as { body?: { code?: string } }).body?.code);
+const prepareCode = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e as { body?: { code?: string } }).body?.code);
 
 it("prepareUpgrade: two first upgrades at once make one customer (one idempotency key, with metadata.userId) and store the same id", async () => {
   const { client, made, keys } = guardClient();
@@ -347,7 +347,7 @@ it("cancelSubscriptions: cancels in Stripe every subscription that hasn't ended 
       },
     },
   };
-  const code = (p: Promise<unknown>) => p.then(() => "ok", (e) => (e as { body?: { code?: string } }).body?.code);
+  const code = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e as { body?: { code?: string } }).body?.code);
   await cancelSubscriptions({}, "u1", client);
   // Sessions first: a Checkout completed meanwhile either fails its expire or has its subscription in the list that follows.
   expect(calls).toEqual(["sessions cus_1 open", "expire cs_open", "list cus_1 all", "cancel sub_a", "cancel sub_p", "cancel sub_i"]);
@@ -367,7 +367,7 @@ it("cancelSubscriptions: cancels in Stripe every subscription that hasn't ended 
   // Stripe doesn't have the customer (sandbox ids after a move to live keys): nothing to cancel, so the user can still be deleted.
   // Any other missing object still fails closed.
   vi.spyOn(console, "warn").mockImplementation(() => {});
-  const missing = (param: string) => ({ ...client, checkout: { sessions: { ...client.checkout.sessions, list: () => (async function* (): AsyncGenerator<{ id: string }> { throw Object.assign(new Error("No such customer"), { code: "resource_missing", param }); })() } } });
+  const missing = (param: string) => ({ ...client, checkout: { sessions: { ...client.checkout.sessions, list: () => (async function* (): AsyncGenerator<{ id: string }> { yield* []; throw Object.assign(new Error("No such customer"), { code: "resource_missing", param }); })() } } });
   expect(await code(cancelSubscriptions({}, "u1", missing("customer")))).toBe("ok");
   expect(await code(cancelSubscriptions({}, "u1", missing("session")))).toBe("BILLING_CANCEL_FAILED");
 });
@@ -385,7 +385,7 @@ it("cancelSubscriptions: when the second cancel fails the deletion stops, and a 
         subs.find((x) => x.id === id)!.status = "canceled"; // Stripe remembers
       },
     },
-    checkout: { sessions: { list: () => (async function* () {})(), expire: async () => {} } },
+    checkout: { sessions: { list: () => (async function* () { yield* []; })(), expire: async () => {} } },
   };
   vi.spyOn(console, "error").mockImplementation(() => {});
   await expect(cancelSubscriptions({}, "u1", client)).rejects.toMatchObject({ body: { code: "BILLING_CANCEL_FAILED" } });

@@ -1,3 +1,4 @@
+import type Sqlite from "better-sqlite3";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 // The invite functions' real queries, on an in-memory SQLite behind the same drizzle calls. void/db (and the mail sender) are the only stand-ins.
@@ -28,7 +29,7 @@ vi.mock("void/db", async () => {
 vi.mock("@schema", async () => ({ ...(await import("../db/schema/admin")), ...(await import("../db/schema/invites")) }));
 
 const { addInvite, revokeInvite, sendInvite, STILL_INVITED_DOMAIN, RESEND_TOO_SOON } = await import("../src/invites");
-const { sqlite, db } = (await import("void/db")) as unknown as { sqlite: import("better-sqlite3").Database; db: { update: (...a: never[]) => unknown } };
+const { sqlite, db } = (await import("void/db")) as unknown as { sqlite: Sqlite.Database; db: { update: (...a: never[]) => unknown } };
 
 const actor = { id: "a1", email: "boss@example.com" };
 const audit = (verb: string) => sqlite.prepare("select * from audit_entry where verb = ?").all(verb);

@@ -23,7 +23,7 @@
   const date = (d: Date) => d.toISOString().slice(0, 10);
 
   // The server's reply, kept for the message; the helper only needs the Response.
-  const post = (url: string, body?: object) => async () => {
+  const post = (url: string, body?: Record<string, string>) => async () => {
     const res = await fetch(url, { method: "POST", ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
     said = (await res.clone().json().catch(() => ({}))) as typeof said;
     return res;

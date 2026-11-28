@@ -348,15 +348,17 @@ const tamperBase = (dir: string, key: string) => {
   commitAll(dir);
 };
 
-test("recorded paths that a case-insensitive or odd file system would read as protected or elsewhere are refused, before anything is done", async () => {
-  for (const key of [".GIT/HEAD", ".ENV", "Node_Modules/x.js", "a\\b.ts", "x.ts.", "x /y.ts", "a\0b.ts", "a//b.ts", "bun.loc\u212a", ".DS_\u017ftore", "A.TS"]) {
+// One test per path: each case makes its own git repo, and eleven in one test overran bun's 5s timeout at load 146.
+test.each([".GIT/HEAD", ".ENV", "Node_Modules/x.js", "a\\b.ts", "x.ts.", "x /y.ts", "a\0b.ts", "a//b.ts", "bun.loc\u212a", ".DS_\u017ftore", "A.TS"])(
+  "a recorded path a case-insensitive or odd file system would read as protected or elsewhere is refused before anything is done: %p",
+  async (key) => {
     const dir = makeApp({ "a.ts": "1\n" });
     tamperBase(dir, key);
     let scaffolded = false;
     await expect(upgrade(dir, () => {}, async () => { scaffolded = true; })).rejects.toThrow(/refusing the path/);
-    expect([key, scaffolded, existsSync(join(dir, ".zero-stack/upgrade-tmp")), read(dir, "a.ts")]).toEqual([key, false, false, "1\n"]);
-  }
-});
+    expect([scaffolded, existsSync(join(dir, ".zero-stack/upgrade-tmp")), read(dir, "a.ts")]).toEqual([false, false, "1\n"]);
+  },
+);
 
 test("a symlinked manifest.json or base.json is refused, so the record can't overwrite another app's", async () => {
   for (const f of ["manifest.json", "base.json"]) {

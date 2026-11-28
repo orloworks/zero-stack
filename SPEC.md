@@ -45,7 +45,7 @@ tests/
    in `src/versions.ts` (empty since create-void 1.11.0; see `docs/facts.md`).
 8. Write the routing block into `AGENTS.md` and a `.mcp.json` with the Cloudflare Docs
    MCP (`https://docs.mcp.cloudflare.com/mcp`). Re-run `bun install` if deps changed.
-9. Svelte only (react, vue and solid output is unchanged, byte for byte; the one exception is #156, the `--shadcn` alias fix, which changes react's `vite.config.ts`; `--shadcn` is react only). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
+9. Svelte only (react, vue and solid output is unchanged, byte for byte, with two exceptions: #156, the `--shadcn` alias fix, which changes react's `vite.config.ts` (`--shadcn` is react only); and create-void 1.12's lint config, which forced small edits to the react, vue and solid templates so their apps lint clean). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
    before it, add the notice to every scaffold-owned file (`src/ownership.ts`: one path rule; a comment on line 1, on line 2 under a shebang, an HTML comment in a svelte or markdown file; none in JSON)
    and add `.zero-stack/upgrade-tmp` to the app's `.gitignore`; after it, write `.zero-stack/manifest.json` and `.zero-stack/base.json` (`src/manifest.ts`).
 
@@ -132,7 +132,7 @@ search, Drizzle column modes for dates and booleans, `db.batch` is D1-only so ke
 
 | Flag | Values | Notes |
 |---|---|---|
-| `--framework` | react (default without a terminal), vue, svelte (prompt default), solid | passthrough to create-void |
+| `--framework` | svelte (default, with or without a terminal), react, vue, solid | passthrough to create-void |
 | `--tailwind` | bool | Tailwind v4 via `@tailwindcss/vite` (Void has no guidance) |
 | `--shadcn` | bool | React only, implies `--tailwind` |
 | `--zod-rpc` | bool | Void `defineHandler.withValidator` with a zod body schema + typed `void/client` call (no `@hono/zod-validator`: Void takes Standard Schema and feeds the client types) |

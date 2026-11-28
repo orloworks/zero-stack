@@ -15,7 +15,9 @@ export function stripeClient(key: unknown, apiUrl?: unknown): Stripe {
   let url: URL | undefined;
   try {
     url = new URL(String(apiUrl));
-  } catch {}
+  } catch {
+    // not a URL: refused below
+  }
   if (!url || !LOCAL_HOSTS.includes(url.hostname))
     throw new Error("STRIPE_API_URL is for tests only and must point at localhost. Remove it to use Stripe.");
   return new Stripe(apiKey, { host: url.hostname, port: url.port, protocol: url.protocol === "https:" ? "https" : "http" });

@@ -1,3 +1,4 @@
+import type Sqlite from "better-sqlite3";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 // The consent module's real queries, on an in-memory SQLite behind the same drizzle calls. void/db (and the mail sender) are the only stand-ins.
@@ -34,7 +35,7 @@ const { CEILING_PER_HOUR, LISTS, CONFIRM_TTL_MS, confirm, readConfirmation, remo
 const { POST: unsubscribeRoute } = (await import("../routes/api/lists/unsubscribe")) as unknown as { POST: (c: never) => Promise<Response> };
 const { Hono } = await import("hono");
 const { removeSubscriberOrRefuse } = await import("../src/subscriber-removal");
-const { sqlite } = (await import("void/db")) as unknown as { sqlite: import("better-sqlite3").Database };
+const { sqlite } = (await import("void/db")) as unknown as { sqlite: Sqlite.Database };
 
 // The first declared list, whatever the app has renamed it to.
 const DECL = LISTS[0]!;
@@ -298,7 +299,7 @@ it("the deletion hooks' removal refuses with its own code and message when remov
   await requestJoin(ANN, LIST, ASK);
   sqlite.exec("create trigger no_delete before delete on subscriber begin select raise(abort, 'disk on fire'); end");
   const error = vi.spyOn(console, "error").mockImplementation(() => {});
-  const refused = await removeSubscriberOrRefuse({ id: "u1", email: ANN, emailVerified: true }).then(() => null, (e) => e as { statusCode: number; body: { code: string; message: string } });
+  const refused = await removeSubscriberOrRefuse({ id: "u1", email: ANN, emailVerified: true }).then(() => null, (e: unknown) => e as { statusCode: number; body: { code: string; message: string } });
   error.mockRestore();
   expect(refused?.statusCode).toBe(500);
   expect(refused?.body).toEqual({ code: "SUBSCRIBER_REMOVAL_FAILED", message: "Couldn't remove the account's email subscriptions, so the account was not deleted. Try again." });

@@ -19,13 +19,13 @@ bunx github:orloworks/zero-stack#v0.6.0 my-app
 It runs straight from this public GitHub repo at a release tag: no npm package, no login. Without `#<tag>` you get whatever is on `main`.
 
 Run it without arguments in a terminal for prompts: after the project name it asks for the framework
-(default svelte). Without a terminal and without `--framework` it builds react. The target directory
+(default svelte). Without a terminal and without `--framework` it builds svelte too. The target directory
 must be new or empty; on any failure, a directory it created is deleted, and a pre-existing empty one
 is emptied. The CLI writes only inside that directory.
 
 | Flag | Values | Notes |
 |---|---|---|
-| `--framework` | react (default without a terminal), vue, svelte (prompt default), solid | passthrough to create-void |
+| `--framework` | svelte (default), react, vue, solid | passthrough to create-void; every add-on below marked "Svelte only" needs svelte |
 | `--tailwind` | bool | Tailwind v4 via `@tailwindcss/vite` |
 | `--shadcn` | bool | React only, implies `--tailwind` |
 | `--zod-rpc` | bool | Void `defineHandler.withValidator` with a zod body schema and a typed `void/client` call |
@@ -43,6 +43,10 @@ The starter is fixed to sqlite (D1). `--auth` on react, vue and solid is the sam
 v0.1.x. On svelte it also generates an Account page (`/settings`, change password) and a root
 `auth.ts` composed from the add-ons you pick; each add-on documents itself in the generated
 `AGENTS.md`.
+
+Apps use Void's own pages and routes. Meta-frameworks (SvelteKit, Nuxt, Astro, TanStack Start,
+React Router) are not supported: in that mode the framework owns routing, and Void does not yet run
+its managed auth there (Void docs, `integrations/frameworks/overview.md`), which every add-on builds on.
 
 ## What gets generated
 

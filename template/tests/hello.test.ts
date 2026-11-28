@@ -5,5 +5,5 @@ vi.mock("void", () => ({ defineHandler: (fn: unknown) => fn }));
 
 it("GET /api/hello returns the greeting", async () => {
   const { GET } = await import("../routes/api/hello");
-  expect(await (GET as () => unknown)()).toMatchObject({ message: "Hello from Void" });
+  expect(await (GET as unknown as () => Promise<{ message: string }>)()).toMatchObject({ message: "Hello from Void" });
 });

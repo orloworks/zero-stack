@@ -23,6 +23,8 @@ it("maps the same code from a fetch Response, and any other failure to an error 
   expect(other.last).toEqual({ status: "error", message: "You cannot ban yourself" });
   expect((await run(async () => new Response("{}", { status: 400 }))).last).toEqual({ status: "error", message: "Something went wrong." });
   expect((await run(async () => new Response(null, { status: 204 }))).last.status).toBe("done");
+  // a failed response whose JSON body is null is still a failure, never "done"
+  expect((await run(async () => new Response("null", { status: 500 }))).last).toEqual({ status: "error", message: "Something went wrong." });
 });
 
 it("a thrown call (offline) is an error with the connection message, and the fallback applies when the server gave none", async () => {

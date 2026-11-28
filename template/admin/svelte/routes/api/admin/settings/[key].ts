@@ -7,7 +7,7 @@ import { adminSettings } from "../../../../src/settings";
 export const POST = defineHandler(async (c) => {
   requireAdmin(c);
   requireSameOrigin(c);
-  const body = (await c.req.json().catch(() => null)) as { value?: unknown } | null;
+  const body = await c.req.json<{ value?: unknown }>().catch(() => null);
   const out = await adminSettings(c).set(c.req.param("key") ?? "", body?.value);
   return out.ok ? c.json({ message: SAVED }) : c.json({ message: out.message }, out.status);
 });

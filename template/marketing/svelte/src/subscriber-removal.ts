@@ -9,7 +9,7 @@ import { removeSubscriber, SUBSCRIBER_REMOVAL_FAILED } from "./consent";
 export const removeSubscriberOrRefuse = (user: { id: string; email: string; emailVerified?: boolean | null }): Promise<void> =>
   user.emailVerified !== true
     ? Promise.resolve()
-    : removeSubscriber(user.email).catch((e) => {
-        console.error(`subscriber removal failed for ${user.id}`, e);
+    : removeSubscriber(user.email).catch((error: unknown) => {
+        console.error(`subscriber removal failed for ${user.id}`, error);
         throw APIError.from("INTERNAL_SERVER_ERROR", SUBSCRIBER_REMOVAL_FAILED);
       });

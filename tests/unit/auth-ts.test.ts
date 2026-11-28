@@ -212,7 +212,7 @@ test("--admin without --invite-only composes the set-password plugin over ADMIN_
     'id: "admin-signup"',
     'import { signupAllowed } from "./src/signup-allowlist";',
     'import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";',
-    'if (!(typeof ctx.body?.email === "string" && signupAllowed(env.ADMIN_EMAILS, ctx.body.email))) return;', // only a listed sign-up loses its password
+    'if (!(typeof body.email === "string" && signupAllowed(env.ADMIN_EMAILS, body.email))) return;', // only a listed sign-up loses its password
     "!user.emailVerified && signupAllowed(env.ADMIN_EMAILS, user.email)",
     'if (!signupAllowed(env.ADMIN_EMAILS, user.email)) return;', // an unlisted reset resets, and verifies nothing
     'sendVerificationEmail: ({ user, url }) => (signupAllowed(env.ADMIN_EMAILS, user.email) ? Promise.resolve() : send(user.email, "Verify your email", url)),',

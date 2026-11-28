@@ -36,13 +36,14 @@ export function parseSetting(d: SettingDecl, raw: unknown): Parsed {
 }
 
 // What a stored text means: the stored value, or the declared default when nothing is stored or the stored text no longer fits its declaration.
-export function resolveSetting(d: SettingDecl, stored: string | undefined): { value: SettingValue; invalid: boolean } {
+export type Resolved = { value: SettingValue; invalid: boolean };
+export function resolveSetting(d: SettingDecl, stored: string | undefined): Resolved {
   if (stored === undefined) return { value: d.default, invalid: false };
   const p = parseSetting(d, stored);
   return p.ok ? { value: p.value, invalid: false } : { value: d.default, invalid: true };
 }
 
-export const storedForm = (v: SettingValue): string => String(v);
+export const storedForm: (v: SettingValue) => string = String;
 
 // "Default: X" on the page.
 export const showValue = (v: SettingValue): string => (typeof v === "boolean" ? (v ? "On" : "Off") : v === "" ? "(empty)" : String(v));

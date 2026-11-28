@@ -88,9 +88,9 @@ export function billingGuard(opts: { configured: boolean; webhookConfigured: boo
             });
             if (blocked)
               throw new APIError("BAD_REQUEST", { code: "SUBSCRIPTION_NEEDS_CARD", message: "Your last payment failed. Update your card in Manage billing first." });
-            await prepareUpgrade(opts.client, user, (id) =>
-              ctx.context.adapter.update({ model: "user", update: { stripeCustomerId: id }, where: [{ field: "id", value: user.id }] }),
-            );
+            await prepareUpgrade(opts.client, user, async (id) => {
+              await ctx.context.adapter.update({ model: "user", update: { stripeCustomerId: id }, where: [{ field: "id", value: user.id }] });
+            });
           }),
         },
       ],
@@ -109,6 +109,8 @@ export function billingPlugins(env: BillingEnv) {
 }
 
 type BillingEnv = { STRIPE_SECRET_KEY?: unknown; STRIPE_WEBHOOK_SECRET?: unknown; STRIPE_API_URL?: unknown };
+// The results of cancel, expire and update are awaited and ignored, so these types leave them unknown (a fake returns nothing, Stripe returns the object).
+/* oxlint-disable quality/no-unknown-returns */
 type CancelSource = {
   subscriptions: { list: (p: { customer: string; status: "all"; limit: number }) => AsyncIterable<{ id: string; status: string }>; cancel: (id: string) => Promise<unknown> };
   checkout: { sessions: { list: (p: { customer: string; status: "open"; limit: number }) => AsyncIterable<{ id: string }>; expire: (id: string) => Promise<unknown> } };
@@ -120,7 +122,11 @@ type GuardClient = Pick<CancelSource, "checkout"> & {
     update: (id: string, p: { email: string; name: string }) => Promise<unknown>;
   };
 };
+/* oxlint-enable quality/no-unknown-returns */
 type GuardUser = { id: string; email: string; name: string; stripeCustomerId?: string | null };
+
+// A Stripe error carrying this code (Stripe's errors have a `code` string; a fake in a test can too).
+const isStripeError = (e: unknown, code: string): e is { code: string } => typeof e === "object" && e !== null && "code" in e && e.code === code;
 
 const expireOpenSessions = async (client: Pick<CancelSource, "checkout">, customer: string) => {
   for await (const open of client.checkout.sessions.list({ customer, status: "open", limit: 100 })) await client.checkout.sessions.expire(open.id);
@@ -132,7 +138,7 @@ const expireOpenSessions = async (client: Pick<CancelSource, "checkout">, custom
 // name are set by a separate update, which the plugin does not need at create time. The id is also set on the session user, which the plugin reads next. Then every open Checkout session of the customer is expired. Fails closed
 // (500 BILLING_PREPARE_FAILED): a failed customer create or expire never lets the plugin go on to a second customer or a second open Checkout.
 // shortcut: two upgrades racing past this point can still leave two open sessions, upgrade when Stripe offers a lock or the app takes a database one.
-export async function prepareUpgrade(client: GuardClient, user: GuardUser, save: (customerId: string) => Promise<unknown>): Promise<void> {
+export async function prepareUpgrade(client: GuardClient, user: GuardUser, save: (customerId: string) => Promise<void>): Promise<void> {
   try {
     if (!user.stripeCustomerId) {
       const created = await client.customers.create(
@@ -165,8 +171,7 @@ export async function cancelSubscriptions(env: BillingEnv, userId: string, clien
     for await (const sub of client.subscriptions.list({ customer: user.customer, status: "all", limit: 100 }))
       if (sub.status !== "canceled" && sub.status !== "incomplete_expired") await client.subscriptions.cancel(sub.id);
   } catch (e) {
-    const err = e as { code?: string; param?: string } | null;
-    if (err?.code === "resource_missing" && err.param === "customer") return console.warn(`no Stripe customer for ${userId}; nothing to cancel`);
+    if (isStripeError(e, "resource_missing") && "param" in e && e.param === "customer") return console.warn(`no Stripe customer for ${userId}; nothing to cancel`);
     console.error(`subscription cancel failed for ${userId}`, e);
     throw new APIError("INTERNAL_SERVER_ERROR", { code: "BILLING_CANCEL_FAILED", message: "Couldn't cancel the subscription in Stripe, so the account was not deleted. Try again." });
   }
@@ -181,6 +186,8 @@ export async function deleteSubscriptionRows(userId: string): Promise<void> {
     console.error(`subscription rows not deleted for ${userId}`, e);
   }
 }
+
+const time = (d: Date | null | undefined) => (d ? new Date(d).getTime() : null);
 
 type LiveSource = { subscriptions: { retrieve: (id: string) => Promise<Stripe.Subscription> } };
 
@@ -229,7 +236,7 @@ export const syncStripeEvent = (client: LiveSource) => async (event: Stripe.Even
   try {
     live = await client.subscriptions.retrieve(sub.id);
   } catch (e) {
-    if ((e as { code?: string } | null)?.code !== "resource_missing") throw e;
+    if (!isStripeError(e, "resource_missing")) throw e;
     console.warn(`stripe ${event.type} for ${sub.id}: Stripe no longer has it; nothing to sync`);
     return;
   }
@@ -246,7 +253,6 @@ export const syncStripeEvent = (client: LiveSource) => async (event: Stripe.Even
     cancelAt: live.cancel_at ? new Date(live.cancel_at * 1000) : null,
     ...(item && { periodStart: new Date(item.current_period_start * 1000), periodEnd: new Date(item.current_period_end * 1000) }),
   };
-  const time = (d: Date | null | undefined) => (d ? new Date(d).getTime() : null);
   const same =
     (!state.plan || row.plan === state.plan) &&
     row.status === state.status &&

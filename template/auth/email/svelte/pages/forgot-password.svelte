@@ -17,8 +17,10 @@
     try {
       const res = await auth.requestPasswordReset({ email, redirectTo: "/reset-password" });
       // Neutral copy only when the request was accepted; a rejection (captcha, rate limit) keeps the form.
-      if (res.error) (error = res.error.message || "Couldn't send the reset link. Try again."), (invalid = true);
-      else sent = true;
+      if (res.error) {
+        error = res.error.message || "Couldn't send the reset link. Try again.";
+        invalid = true;
+      } else sent = true;
     } catch {
       error = "Something went wrong. Check your connection and try again.";
     }

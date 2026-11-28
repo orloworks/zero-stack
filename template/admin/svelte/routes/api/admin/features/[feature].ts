@@ -7,7 +7,7 @@ import { SAVED } from "../../../../src/lib/admin-display";
 export const POST = defineHandler(async (c) => {
   requireAdmin(c);
   requireSameOrigin(c);
-  const body = (await c.req.json().catch(() => null)) as { state?: unknown } | null;
+  const body = await c.req.json<{ state?: unknown }>().catch(() => null);
   const out = await (await adminSwitches(c)).set({ feature: c.req.param("feature") ?? "", state: body?.state });
   return out.ok ? c.json({ message: SAVED }) : c.json({ message: out.message }, out.status);
 });

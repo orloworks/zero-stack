@@ -7,16 +7,18 @@ export default function SignUp() {
     <main>
       <h1>Sign up</h1>
       <form
-        onSubmit={async (e) => {
+        onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
-          const res = await auth.signUp.email({
-            name: String(f.get("name")),
-            email: String(f.get("email")),
-            password: String(f.get("password")),
-          });
-          if (res.error) setError(res.error.message ?? "Sign up failed");
-          else location.href = "/";
+          void (async () => {
+            const res = await auth.signUp.email({
+              name: String(f.get("name")),
+              email: String(f.get("email")),
+              password: String(f.get("password")),
+            });
+            if (res.error) setError(res.error.message ?? "Sign up failed");
+            else location.href = "/";
+          })();
         }}
       >
         <input name="name" placeholder="Name" required />

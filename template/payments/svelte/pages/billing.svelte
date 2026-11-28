@@ -9,7 +9,7 @@
   const price = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
 
   // Both actions answer with a Stripe-hosted URL (Checkout or the billing portal); card details never touch this app.
-  async function go(path: string, body: object, what: string) {
+  async function go(path: string, body: Record<string, string>, what: string) {
     pending = what;
     error = "";
     try {

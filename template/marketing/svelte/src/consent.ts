@@ -1,5 +1,5 @@
 import { LISTS } from "./app/lists";
-import { type ConsentState, type ListDecl, nextConsent } from "./lib/consent-core";
+import { consentState, type ListDecl, nextConsent } from "./lib/consent-core";
 import { send } from "./mail";
 
 // Consent for marketing mail: who asked for which list, and what they confirmed. Routes and pages call these named entry points, never the tables.
@@ -68,7 +68,7 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
   const dropIfUnused = async () => {
     if (created) await db.delete(subscriber).where(and(eq(subscriber.id, sub.id), isNull(subscriber.lastMailAt), sql`not exists (select 1 from consent where subscriber_id = ${sub.id})`));
   };
-  const next = nextConsent((row?.state as ConsentState | undefined) ?? null, { kind: "request" }, { mailedRecently, ceilingHit: sent >= CEILING_PER_HOUR });
+  const next = nextConsent(consentState(row?.state), { kind: "request" }, { mailedRecently, ceilingHit: sent >= CEILING_PER_HOUR });
   if (!next.mail) {
     if (sent >= CEILING_PER_HOUR && !mailedRecently && row?.state !== "confirmed") logCeiling();
     await dropIfUnused();

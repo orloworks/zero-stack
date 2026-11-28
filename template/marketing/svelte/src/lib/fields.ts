@@ -1,6 +1,6 @@
 // The string fields of a request body, whichever way it was sent: JSON, a form (urlencoded) or multipart. Mail providers send the one-click unsubscribe as a form,
 // the pages send JSON, and a plain HTML form sends either form kind. A body that cannot be read, or a field that is not a string, is simply absent.
-type Req = { header(name: string): string | undefined; json(): Promise<unknown>; parseBody(): Promise<Record<string, unknown>> };
+type Req = { header(name: string): string | undefined; json(): Promise<object | null>; parseBody(): Promise<object> };
 
 export async function fields(c: { req: Req }): Promise<Record<string, string>> {
   const type = (c.req.header("content-type") ?? "").toLowerCase();

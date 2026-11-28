@@ -34,7 +34,7 @@ export function installAdmin(dir: string, config: Config): void {
   // A listed address signs up with no session (#153, the admin-signup plugin in auth.ts): the page shows the invite-only notice instead of going to "/".
   const page = "pages/sign-up.svelte";
   if (!config.inviteOnly)
-    editFile(dir, page, (s) => signUpNotice(replaceAnchor(s, '      else {\n        location.href = "/";\n', '      else if (!res.data?.token) sent = true;\n      else {\n        location.href = "/";\n', page)));
+    editFile(dir, page, (s) => signUpNotice(replaceAnchor(s, '      } else {\n        location.href = "/";\n', '      } else if (!res.data?.token) sent = true;\n      else {\n        location.href = "/";\n', page)));
 
   // The email test's second case signs up a real (unverified) user and asks for a reset: an invite-only admin app mails them a set-password link.
   if (config.inviteOnly) {

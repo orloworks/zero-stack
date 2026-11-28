@@ -2,7 +2,9 @@
 //   bun scripts/bump-void.ts          rewrite src/versions.ts to the latest create-void and print what moved underneath
 //   bun scripts/bump-void.ts --check  print one line when a newer create-void is out; never fails, silent when offline
 // A bump still needs `bun run ci:full` and a review (plus /cso when better-auth moved) before it merges.
-import { readFileSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CREATE_VOID } from "../src/versions";
 
@@ -41,6 +43,32 @@ export const isNewer = (latest: string, pinned: string): boolean => {
   return (a[0] - b[0] || a[1] - b[1] || a[2] - b[2]) > 0;
 };
 
+// Void docs pages added, removed or changed between two releases, as sorted "changed guide/auth.md" lines.
+export function docChanges(before: Map<string, string>, after: Map<string, string>): string[] {
+  return [...new Set([...before.keys(), ...after.keys()])].sort().flatMap((p) =>
+    !before.has(p) ? [`added ${p}`] : !after.has(p) ? [`removed ${p}`] : before.get(p) !== after.get(p) ? [`changed ${p}`] : [],
+  );
+}
+
+// The docs/ folder of one void release (path -> sha256), unpacked with npm pack into a temp folder that is removed afterwards.
+function docsOf(version: string): Map<string, string> {
+  const dir = mkdtempSync(join(tmpdir(), "bump-void-"));
+  try {
+    const pack = Bun.spawnSync(["npm", "pack", `void@${version}`, "--silent"], { cwd: dir, stdout: "pipe", stderr: "pipe" });
+    if (pack.exitCode !== 0) throw new Error(`npm pack void@${version} failed: ${pack.stderr.toString().trim()}`);
+    const tgz = pack.stdout.toString().trim().split("\n").at(-1)!;
+    if (Bun.spawnSync(["tar", "xzf", tgz, "package/docs"], { cwd: dir }).exitCode !== 0) throw new Error(`could not unpack the docs of void@${version}`);
+    const root = join(dir, "package/docs");
+    return new Map(
+      readdirSync(root, { recursive: true, encoding: "utf8" })
+        .filter((p) => statSync(join(root, p)).isFile())
+        .map((p) => [p, createHash("sha256").update(readFileSync(join(root, p))).digest("hex")]),
+    );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 const get = async (path: string): Promise<any> => {
   const r = await fetch(`https://registry.npmjs.org/${path}`, { signal: AbortSignal.timeout(4000) });
   if (!r.ok) throw new Error(`npm registry ${path}: ${r.status}`);
@@ -64,6 +92,9 @@ if (import.meta.main) {
       if (changes.some((c) => c.startsWith("better-auth:"))) console.log("better-auth moved: run /cso on the bump PR.");
       const stale = Bun.spawnSync(["git", "grep", "-l", "-E", `([vV]oid@|Void )[0-9]+\\.[0-9]+\\.[0-9]+`, "--", "docs/"], { cwd: join(import.meta.dir, "..") }).stdout.toString().trim();
       if (stale) console.log(`Docs that record facts checked against an older void (re-check what the bump touches):\n  ${stale.split("\n").join("\n  ")}`);
+      // The pages to read before trusting those facts again: Void ships its docs in the package, so the change set is exact.
+      const pages = docChanges(docsOf(CREATE_VOID), docsOf(latest));
+      console.log(pages.length ? `Void docs pages that differ from ${CREATE_VOID} (read the ones this repo relies on):\n  ${pages.join("\n  ")}` : "No Void docs page changed.");
       console.log("Next: bun run ci:full, then a PR with a review.");
     }
   } catch (e) {

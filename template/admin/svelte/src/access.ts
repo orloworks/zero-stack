@@ -19,7 +19,7 @@ const STATES: readonly State[] = ["on", "off", "kill"];
 const OVERRIDES: readonly Override[] = ["on", "off"];
 
 // The one precedence rule, with the reason an admin sees: kill switch > per-user override (both directions) > plan > global > off.
-function resolve(f: Feature, s: Snapshot): { on: boolean; reason: string } {
+function resolve(f: Feature, s: Snapshot) {
   if (s.global[f] === "kill") return { on: false, reason: "Off: kill switch applies to everyone" };
   const o = s.overrides[f];
   if (o) return { on: o === "on", reason: o === "on" ? "On: user override" : "Off: user override" };
@@ -48,8 +48,14 @@ async function load(userId: string | null): Promise<Snapshot> {
     Promise.all(sources.map((s) => (userId ? s(userId) : new Set<Feature>()))),
   ]);
   const snap: Snapshot = { global: {}, overrides: {}, plan: new Set(plans.flatMap((p) => [...p])) };
-  for (const r of switches) if (declared(r.feature) && pick(STATES, r.state)) snap.global[r.feature] = r.state as State;
-  for (const r of overrides) if (declared(r.feature) && pick(OVERRIDES, r.state)) snap.overrides[r.feature] = r.state as Override;
+  for (const r of switches) {
+    const state = pick(STATES, r.state);
+    if (declared(r.feature) && state) snap.global[r.feature] = state;
+  }
+  for (const r of overrides) {
+    const state = pick(OVERRIDES, r.state);
+    if (declared(r.feature) && state) snap.overrides[r.feature] = state;
+  }
   return snap;
 }
 

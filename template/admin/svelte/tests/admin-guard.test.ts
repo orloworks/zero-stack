@@ -69,8 +69,8 @@ function setup(opts: { purgeFails?: boolean; auditFails?: boolean; cancelFails?:
   };
   return { auth, db, listed, audit, purged, removed, state, user };
 }
-const status = async (p: Promise<unknown>) => p.then(() => 200, (e) => (e as { statusCode: number }).statusCode);
-const code = async (p: Promise<unknown>) => p.then(() => "ok", (e) => (e as { body?: { code?: string } }).body?.code);
+const status = async (p: Promise<unknown>) => p.then(() => 200, (e: unknown) => (e as { statusCode: number }).statusCode);
+const code = async (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e as { body?: { code?: string } }).body?.code);
 
 it("answers 404 to every allowlisted endpoint for signed out, non-admin and listed-but-unverified callers", async () => {
   const t = setup();
@@ -280,7 +280,7 @@ it("a ban-user body that is not an object is a 400 with no entry, not a 500", as
 it("a ban and an unban in parallel write one entry each", async () => {
   const { t, victim, h } = await adminAndVictim();
   await Promise.all([t.auth.api.banUser({ headers: h, body: { userId: victim.id } }), t.auth.api.unbanUser({ headers: h, body: { userId: victim.id } })]);
-  expect(t.audit.map((a) => a.verb).sort()).toEqual(["ban", "unban"]);
+  expect(t.audit.map((a) => a.verb).sort((a, b) => a.localeCompare(b))).toEqual(["ban", "unban"]);
 }, SLOW);
 
 it("a session that lands after the ban's own session deletion is gone once the ban request completes", async () => {

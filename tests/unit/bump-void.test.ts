@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { bumpVersions, depChanges, isNewer } from "../../scripts/bump-void";
+import { bumpVersions, depChanges, docChanges, isNewer } from "../../scripts/bump-void";
 import { CREATE_VOID } from "../../src/versions";
 
 const src = readFileSync(join(import.meta.dir, "../../src/versions.ts"), "utf8");
@@ -36,4 +36,11 @@ test("isNewer accepts only a plain release ahead of the pin", () => {
   expect(isNewer("1.10.9", "1.11.0")).toBe(false); // latest moved backwards: never downgrade
   expect(isNewer("1.12.0-rc.1", "1.11.0")).toBe(false);
   expect(isNewer('1.12.0"; evil()', "1.11.0")).toBe(false);
+});
+
+test("docChanges lists added, removed and changed pages, sorted, and skips identical ones", () => {
+  const before = new Map([["guide/auth.md", "1"], ["guide/jobs.md", "2"], ["reference/old.md", "3"]]);
+  const after = new Map([["guide/auth.md", "9"], ["guide/jobs.md", "2"], ["reference/cli/platform-security.md", "4"]]);
+  expect(docChanges(before, after)).toEqual(["changed guide/auth.md", "added reference/cli/platform-security.md", "removed reference/old.md"]);
+  expect(docChanges(before, before)).toEqual([]);
 });

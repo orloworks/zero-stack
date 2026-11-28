@@ -8,7 +8,7 @@ export function installTailwind(dir: string): void {
   });
   editFile(dir, "vite.config.ts", (s) => {
     const f = "vite.config.ts";
-    s = replaceAnchor(s, 'import { defineConfig } from "vite";', 'import { defineConfig } from "vite";\nimport tailwindcss from "@tailwindcss/vite";', f);
+    s = replaceAnchor(s, 'import { defineConfig } from "vite-plus";', 'import { defineConfig } from "vite-plus";\nimport tailwindcss from "@tailwindcss/vite";', f);
     return replaceAnchor(s, "plugins: [", "plugins: [tailwindcss(), ", f); // formatting fixed by `vp check --fix`
   });
   editFile(dir, "pages/style.css", (s) => replaceAnchor(s, ":root {\n  --text:", '@import "tailwindcss";\n\n:root {\n  --text:', "pages/style.css"));
