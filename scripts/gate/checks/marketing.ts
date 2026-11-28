@@ -222,6 +222,11 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
       // Not on the scaffold's ADMIN_EMAILS (@example.com): a listed sign-up gets no session (#153).
       const squat = `${how === "admin removal" ? "squatter-admin" : "squatter-self"}-${ts}@squat.test`;
       seedSubscriber(h, squat, "confirmed", ["newsletter"]); // the real owner's confirmed subscription
+      // Invite-only refuses an uninvited sign-up, so the squatter's address is invited first (marketing implies admin, so the invites route exists).
+      if (config.inviteOnly) {
+        const invited = await h.request("/api/admin/invites", { body: { kind: "email", value: squat }, cookie: bossCookie, base: b });
+        check(invited.ok, `${how}: inviting the squatter's address -> ${invited.status}`);
+      }
       const cookie = await h.makeUser(squat, { password: GATE_PW, base: b, inviteLink: false, markVerified: false });
       const uid = h.idOf(squat);
       check(h.hasUser(squat) && !(await h.withDb("user", (d) => (d.query("SELECT emailVerified AS v FROM user WHERE id = ?").get(uid) as { v: number }).v, { readonly: true })), `${how}: the squatter's account is verified`);
