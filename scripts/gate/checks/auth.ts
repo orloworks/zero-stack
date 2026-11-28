@@ -56,7 +56,8 @@ export async function authChecks(ctx: Ctx, { port }: { port: number }): Promise<
     const base = `http://localhost:${port}`;
     const post = (path: string, body: object, cookie?: string) => h.authPost(path, body, base, cookie);
     const bare = (path: string, body: object) => h.request(path, { base, method: "POST", body });
-    const email = `gate-${Date.now()}-${Math.random().toString(36).slice(2)}@example.com`;
+    // With --admin alone the scaffold's ADMIN_EMAILS (@example.com) would list this user, and a listed sign-up gets no session (#153; the admin checks cover that).
+    const email = `gate-${Date.now()}-${Math.random().toString(36).slice(2)}@${config.admin && !config.inviteOnly ? "unlisted.test" : "example.com"}`;
     const password = "gate-password-123";
     if (config.turnstile) {
       const guarded = [["/api/auth/sign-up/email", { name: "Gate", email, password }], ["/api/auth/sign-in/email", { email, password }], ...(config.email ? [["/api/auth/request-password-reset", { email, redirectTo: "/reset-password" }]] : [])] as [string, object][];

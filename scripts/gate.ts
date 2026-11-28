@@ -43,7 +43,7 @@ try {
     ...Object.fromEntries(FEATURE_LIST.map((f) => [f.key, hasSeq(featureArgv(f)) || undefined])),
   };
   const { config } = validateFlags(input);
-  const ctx: Ctx = { config, app, root, name, vp, argv, h: createHarness({ app, vp, turnstile: !!config.turnstile, inviteOnly: !!config.inviteOnly }), step };
+  const ctx: Ctx = { config, app, root, name, vp, argv, h: createHarness({ app, vp, turnstile: !!config.turnstile, inviteOnly: !!config.inviteOnly, admin: !!config.admin }), step };
   if (hasSeq(["--baseline"])) { // gate-only flag (matrix entry svelte-upgrade-baseline): the baseline is scaffolded by its own code, not this tree's
     await baselineGate(ctx);
   } else {
