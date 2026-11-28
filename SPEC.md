@@ -268,7 +268,7 @@ in `AGENTS.md`.
     anything about the list. Without `--invite-only`, when `/verify-email` verifies a listed address (`src/admin-takeover.ts`, the
     `databaseHooks.user.update.after` hook) every session of that user ends, the password becomes a random one, and the address is mailed a
     reset link, so whoever signed up with the owner's address first cannot become admin (#153); a failed mail is logged and Forgot password
-    still works. Success copy says
+    still works. A sign-in already past its password check when that happens is refused at session creation (`refuseStaleSignIn`, the admin `databaseHooks.session.create.before` hook: for an admin address on `/sign-in/email` it re-checks the sent password against the current hash). Only `/verify-email` runs the guard: any provider you add that marks an email verified (social sign-in, magic link, OTP) must also run it, or the app must use `--invite-only`. Success copy says
     "requested", never "sent". Every form uses `runAction` (`src/lib/admin-action.ts`: pending, done, done-unaudited, error).
   - **Send link**: `POST /api/admin/users/:id/send-link` calls `requestPasswordReset` on the server (no Turnstile token
     needed) and audits it, and refuses a missing or foreign `Origin` with 403; with `--invite-only` an unverified user's link is mailed as "Set your password".

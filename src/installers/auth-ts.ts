@@ -68,8 +68,9 @@ const inviteOnlyUserCreate = (db: boolean) => `      create: {
 const BANNED_MESSAGE = "This account has been blocked. Contact the site owner.";
 const lastSignIn = `    additionalFields: { lastSignInAt: { type: "date", required: false, input: false } },`;
 // The only write at sign-in (E9): the guard is the only writer of role (O3).
-const ADMIN_SESSION_CREATE = `      create: {
-        before: async (session, ctx) => {
+const ADMIN_SESSION_CREATE = (inviteOnly: boolean) => `      create: {
+        before: async (session, ctx) => {${inviteOnly ? "" : `
+          await refuseStaleSignIn((user) => isAdmin(env.ADMIN_EMAILS, user))(session, ctx);`}
           await ctx?.context.internalAdapter.updateUser(session.userId, { lastSignInAt: new Date() });
         },
       },`;
@@ -241,7 +242,7 @@ export function composeAuthTs(config: Config): string {
     ...(svelte ? ["  plugins: app.plugins,", "  trustedOrigins: app.trustedOrigins,"] : zeroPlugins.length ? [`  plugins: [${zeroPlugins.join(", ")}],`] : []),
     ...databaseHooks({
       user: [...(config.inviteOnly ? [inviteOnlyUserCreate(!!config.admin)] : []), ...(config.admin && !config.inviteOnly ? [ADMIN_VERIFY_UPDATE] : []), ...(config.admin || (config.payments && config.accountDeletion) ? [userDelete(config)] : [])],
-      session: config.admin ? [ADMIN_SESSION_CREATE] : [],
+      session: config.admin ? [ADMIN_SESSION_CREATE(!!config.inviteOnly)] : [],
     }),
     ...userOption(config),
     // Better Auth skips the password for sessions under freshAge, so this hook requires it.
@@ -250,7 +251,7 @@ export function composeAuthTs(config: Config): string {
   const del = (config.accountDeletion || config.admin) && config.storage;
   const ba = config.accountDeletion || config.inviteOnly ? `import { APIError, createAuthMiddleware${config.inviteOnly ? ", isAPIError" : ""} } from "better-auth/api";\n` : "";
   return `import { defineAuth } from "void/auth";
-${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && !config.inviteOnly ? 'import { revokeUnprovenSessions } from "./src/admin-takeover";\n' : ""}${config.inviteOnly ? (config.admin ? 'import { inviteAllowed } from "./src/invites";\n' : 'import { signupAllowed } from "./src/signup-allowlist";\n') : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
+${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && !config.inviteOnly ? 'import { refuseStaleSignIn, revokeUnprovenSessions } from "./src/admin-takeover";\n' : ""}${config.inviteOnly ? (config.admin ? 'import { inviteAllowed } from "./src/invites";\n' : 'import { signupAllowed } from "./src/signup-allowlist";\n') : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
 export default defineAuth(({ defaults${svelte || zeroPlugins.length ? ", env" : ""} }) => ${svelte ? `{
   const app = extendAuth([${zeroPlugins.join(", ")}], authExtension(env), defaults.trustedOrigins);
   return {` : "({"}
