@@ -112,6 +112,15 @@ test("shadcn fails hard when vite.config.ts has no defineConfig import to anchor
   expect(() => installShadcn(dir)).toThrow(/vite\.config\.ts/);
 });
 
+test("without a terminal and without --framework the CLI builds svelte", () => {
+  const dir = join(tmp(), "app");
+  // --shadcn is React only, so the refusal names the framework the CLI picked, before anything is created.
+  const r = Bun.spawnSync([process.execPath, "src/index.ts", dir, "--shadcn"]);
+  expect(r.exitCode).toBe(1);
+  expect(r.stderr.toString()).toContain("--shadcn requires --framework react (got svelte)");
+  expect(existsSync(dir)).toBe(false);
+});
+
 test("zodRpc adds zod, the validated route and the typed client sample", async () => {
   const { dir, exec } = seeded("<!--injected-by-void-v1-->\n<!--/injected-by-void-->\n");
   await scaffold({ ...cfg, zodRpc: true }, dir, exec);

@@ -32,7 +32,7 @@ try {
   if (!positionals.length && !interactive) throw new Error(USAGE);
   let input: Partial<FlagInput> = {
     name: positionals[0] && basename(resolve(positionals[0])),
-    framework: values.framework,
+    framework: values.framework ?? (interactive ? undefined : "svelte"), // the prompt defaults to svelte too; every add-on flag is svelte-only
     ...Object.fromEntries(FEATURE_LIST.map((f) => [f.key, parseFeature(f, (values as Record<string, string | boolean | undefined>)[f.flag])])),
   };
   // shortcut: bad flags are only reported after the prompts finish; validate-first if that annoys.
