@@ -273,7 +273,7 @@ in `AGENTS.md`.
     `/verify-email` answers as for an invalid token, and `/send-verification-email` mails the set-password link with the usual
     response. A successful reset marks the user verified and ends every session (`revokeSessionsOnPasswordReset`), so only the inbox
     owner gets in. Unlisted addresses keep today's sign-up, sign-in and verify link. Limit: a provider you add that marks an email
-    verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Second limit: these rules cover only accounts that are unverified when their address is on the list. Before you add an address that already has a verified account, have its inbox owner run Forgot password (the reset replaces the password and ends every session) or delete the account; otherwise whoever signed it up keeps their password and sessions, now as an admin. Success copy says
+    verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Second limit: these rules cover only accounts that are unverified when their address is on the list. Before you add an address (or an `@domain` entry, which lists every account at that domain) that already has a verified account, have its inbox owner run Forgot password (the reset replaces the password and ends every session) or delete the account; otherwise whoever signed it up keeps their password and sessions, now as an admin. Success copy says
     "requested", never "sent". Every form uses `runAction` (`src/lib/admin-action.ts`: pending, done, done-unaudited, error).
   - **Send link**: `POST /api/admin/users/:id/send-link` calls `requestPasswordReset` on the server (no Turnstile token
     needed) and audits it, and refuses a missing or foreign `Origin` with 403; with `--invite-only` an unverified user's link is mailed as "Set your password".
@@ -330,7 +330,7 @@ in `AGENTS.md`.
     that fits its type, onboarding steps unique and non-empty, features unique and non-empty, plans unique, lowercase and with unique lookup keys, and (with `--payments`) each
     `PLAN_FEATURES` entry naming a declared feature and declared plans, each failure naming its reason; it also feeds itself bad examples so a check that stops working fails.
   - `session.create.before` writes `lastSignInAt` (a `user.additionalFields` column) and nothing else.
-  - The CLI closes with "To use /admin, sign up with an email on ADMIN_EMAILS, open the verification link, then set your password from the link that follows." (with `--invite-only`: "...and set your password from the link mailed to it."); `AGENTS.md` gets an Admin
+  - The CLI closes with "To use /admin, sign up with an email on ADMIN_EMAILS and set your password from the link mailed to it." (with and without `--invite-only`); `AGENTS.md` gets an Admin
     section. Generated tests: `tests/admin*.test.ts` (matcher, `userStatus`, the guard over a real Better Auth, the action
     helper, D14 page checks).
 
