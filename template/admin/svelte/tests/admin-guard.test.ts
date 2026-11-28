@@ -2,13 +2,13 @@ import { betterAuth } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin } from "better-auth/plugins";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { adminGuard } from "../src/admin-guard";
 
 // The real Better Auth server API over an in-memory database: the guard's hooks run for auth.api calls exactly as for HTTP requests.
 const PW = "correct-horse-battery";
 const SLOW = 30_000; // a loaded machine: the default 5s is for tests that do not build a Better Auth instance
-function setup(opts: { purgeFails?: boolean; auditFails?: boolean; cancelFails?: boolean; subscriberFails?: boolean; raceSession?: boolean } = {}) {
+function setup(opts: { purgeFails?: boolean; auditFails?: boolean; cancelFails?: boolean; subscriberFails?: boolean; raceSession?: boolean; sweepFails?: boolean } = {}) {
   const db: Record<string, any[]> = { user: [], session: [], account: [], verification: [] };
   const listed = new Set<string>();
   const audit: any[] = [];
@@ -29,6 +29,13 @@ function setup(opts: { purgeFails?: boolean; auditFails?: boolean; cancelFails?:
         ? [{
             id: "racer",
             hooks: { after: [{ matcher: (c: any) => c.path === "/admin/ban-user", handler: createAuthMiddleware(async (c: any) => void (await c.context.adapter.create({ model: "session", data: { token: "raced", userId: c.body.userId, expiresAt: new Date(Date.now() + 1e6), createdAt: new Date(), updatedAt: new Date() } }))) }] },
+          }]
+        : []),
+      // The guard's re-sweep after a ban fails (D1 down): only this request's context sees the failing adapter.
+      ...(opts.sweepFails
+        ? [{
+            id: "sweep-fails",
+            hooks: { after: [{ matcher: (c: any) => c.path === "/admin/ban-user", handler: createAuthMiddleware(async (c: any) => void (c.context.internalAdapter = { ...c.context.internalAdapter, deleteUserSessions: async () => { throw new Error("d1 down"); } })) }] },
           }]
         : []),
       adminGuard({
@@ -283,6 +290,21 @@ it("a session that lands after the ban's own session deletion is gone once the b
   const victim = await t.user("victim@x.com");
   expect(await status(t.auth.api.banUser({ headers: boss.headers, body: { userId: victim.id } }))).toBe(200);
   expect(t.db.session!.filter((x) => x.userId === victim.id)).toEqual([]);
+  expect(t.audit.map((a) => a.verb)).toEqual(["ban"]);
+}, SLOW);
+
+it("a failed re-sweep after a ban is logged and still writes the ban's audit entry", async () => {
+  const t = setup({ sweepFails: true });
+  const boss = await t.user("boss@x.com");
+  t.listed.add("boss@x.com");
+  const victim = await t.user("victim@x.com");
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(await status(t.auth.api.banUser({ headers: boss.headers, body: { userId: victim.id } }))).toBe(200);
+    expect(log).toHaveBeenCalledWith("session re-sweep after a ban failed", expect.any(Error));
+  } finally {
+    log.mockRestore();
+  }
   expect(t.audit.map((a) => a.verb)).toEqual(["ban"]);
 }, SLOW);
 

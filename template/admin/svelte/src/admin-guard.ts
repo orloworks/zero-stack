@@ -120,7 +120,9 @@ export function adminGuard(opts: GuardOptions) {
             if (!p || isAPIError(ctx.context.returned)) return;
             pending.delete(ctx.context);
             // A sign-in that read the user before the ban can insert its session after the plugin's own deletion; sweep again so none outlives the ban.
-            if (p.verb === "ban" && p.target?.id) await ctx.context.internalAdapter.deleteUserSessions(p.target.id);
+            // A failed sweep is logged, not thrown: the ban stands and its audit entry below must still be written.
+            if (p.verb === "ban" && p.target?.id)
+              await ctx.context.internalAdapter.deleteUserSessions(p.target.id).catch((e) => console.error("session re-sweep after a ban failed", e));
             try {
               await opts.audit(p);
             } catch (e) {
