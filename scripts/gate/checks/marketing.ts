@@ -219,7 +219,8 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
     // 8. An UNVERIFIED account does not own its address: sign-up does not wait for verification, so a visitor can register someone else's address. Deleting that account,
     // by an admin or (where an unverified user can sign in) by itself, deletes the account and leaves the real owner's confirmed subscription alone.
     for (const how of config.accountDeletion && !config.inviteOnly ? (["self-service deletion", "admin removal"] as const) : (["admin removal"] as const)) {
-      const squat = addr(how === "admin removal" ? "squatter-admin" : "squatter-self");
+      // Not on the scaffold's ADMIN_EMAILS (@example.com): a listed sign-up gets no session (#153).
+      const squat = `${how === "admin removal" ? "squatter-admin" : "squatter-self"}-${ts}@squat.test`;
       seedSubscriber(h, squat, "confirmed", ["newsletter"]); // the real owner's confirmed subscription
       const cookie = await h.makeUser(squat, { password: GATE_PW, base: b, inviteLink: false, markVerified: false });
       const uid = h.idOf(squat);

@@ -87,8 +87,11 @@ test("the reset mail subject is 'Set your password' for an unverified user's ser
   expect(both).toContain("SIGNUP_INVITE_ONLY"); // the invite gate and the admin hooks share one databaseHooks object
 });
 
+// The plugin source is TypeScript (it is written into auth.ts): strip the types before evaluating it.
+const PLUGIN_JS = new Bun.Transpiler({ loader: "ts" }).transformSync(`export default ${INVITE_ONLY_PLUGIN}`).replace(/^export default /, "").replace(/;\s*$/, "");
+
 // D8: the invite-only after-hook, run against an in-memory verification table with the generated source's own free names stubbed.
-test("a failed set-password send leaves no unexpired reset-password row, and the next accepted sign-in mails a link", async () => {
+test("a failed set-password send leaves no unexpired reset-password row, and the next accepted sign-up mails a link", async () => {
   const rows: { identifier: string; value: string; expiresAt: Date }[] = [];
   let failing = true;
   const mails: string[] = [];
@@ -104,10 +107,10 @@ test("a failed set-password send leaves no unexpired reset-password row, and the
     },
     APIError: Error,
   };
-  const plugin = new Function(...Object.keys(stubs), `return (${INVITE_ONLY_PLUGIN});`)(...Object.values(stubs));
-  const handler = plugin.hooks.after.find((h: { matcher: (c: unknown) => boolean }) => h.matcher({ path: "/sign-in/email" })).handler;
+  const plugin = new Function(...Object.keys(stubs), `return (${PLUGIN_JS});`)(...Object.values(stubs));
+  const handler = plugin.hooks.after.find((h: { matcher: (c: unknown) => boolean }) => h.matcher({ path: "/sign-up/email" })).handler;
   const ctx = {
-    path: "/sign-in/email",
+    path: "/sign-up/email",
     body: { email: user.email },
     context: {
       returned: undefined,
@@ -147,7 +150,7 @@ async function reset(returned: unknown) {
   const user = { id: "u1", email: "a@example.com", emailVerified: false };
   const updates: unknown[] = [];
   const stubs = { createAuthMiddleware: (fn: unknown) => fn, isAPIError: (r: unknown) => r instanceof Error, signupAllowed: () => true, env: {}, send: async () => {}, APIError: Error };
-  const plugin = new Function(...Object.keys(stubs), `return (${INVITE_ONLY_PLUGIN});`)(...Object.values(stubs));
+  const plugin = new Function(...Object.keys(stubs), `return (${PLUGIN_JS});`)(...Object.values(stubs));
   const context = {
     returned,
     internalAdapter: {
@@ -174,14 +177,15 @@ test("a reset that Better Auth rejects (too-short password) leaves the user unve
 test("--admin --invite-only swaps all three signup re-checks to inviteAllowed, and the matcher import goes with them", () => {
   const src = compose({ admin: true, inviteOnly: true });
   expect(src).toContain('import { inviteAllowed } from "./src/invites";');
-  expect(src.match(/inviteAllowed\(/g)).toHaveLength(3);
+  expect(src.match(/inviteAllowed\(/g)).toHaveLength(4);
   expect(src.match(/if \(!\(await inviteAllowed\(user\.email, env\.SIGNUP_ALLOWLIST\)\)\)/g)).toHaveLength(2); // user-create hook, and the reset-password re-check
-  expect(src).toContain("!(await inviteAllowed(found.user.email, env.SIGNUP_ALLOWLIST))"); // the set-password mail after-hook
+  expect(src).toContain("!user.emailVerified && (await inviteAllowed(user.email, env.SIGNUP_ALLOWLIST))"); // who is unproven: sign-in, account changes, the set-password mail
+  expect(src).toContain('(await inviteAllowed(email, env.SIGNUP_ALLOWLIST))) return { context: { query'); // /verify-email
   expect(src).not.toContain("signupAllowed");
   expect(src.match(/^  databaseHooks:/gm)).toHaveLength(1);
   const plain = compose({ inviteOnly: true });
   expect(plain).not.toContain("inviteAllowed");
-  expect(plain.match(/signupAllowed\(env\.SIGNUP_ALLOWLIST/g)).toHaveLength(3);
+  expect(plain.match(/signupAllowed\(env\.SIGNUP_ALLOWLIST/g)).toHaveLength(4);
   expect(compose({ admin: true })).not.toContain("inviteAllowed");
 });
 
@@ -201,11 +205,21 @@ test("with marketing, payments, storage, account deletion and admin: the subscri
   expect(g).toEqual([...g].sort((a, b) => a - b));
 });
 
-test("--admin without --invite-only revokes a listed address's sessions and password when it is verified; --invite-only and no --admin do not", () => {
+// #153: --admin alone composes the same set-password plugin over ADMIN_EMAILS (its behavior is tested on a real Better Auth instance in the app, tests/admin-signup.test.ts).
+test("--admin without --invite-only composes the set-password plugin over ADMIN_EMAILS and keeps the verify mail for unlisted addresses only", () => {
   const src = compose({ admin: true });
-  expect(src).toContain('import { refuseStaleSignIn, revokeUnprovenSessions } from "./src/admin-takeover";');
-  expect(src).toContain("await refuseStaleSignIn((user) => isAdmin(env.ADMIN_EMAILS, user))(session, ctx);");
-  expect(src).toContain("update: {\n        after: revokeUnprovenSessions((user) => isAdmin(env.ADMIN_EMAILS, user)),");
+  for (const t of [
+    'id: "admin-signup"',
+    'import { signupAllowed } from "./src/signup-allowlist";',
+    'import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";',
+    'if (!(typeof ctx.body?.email === "string" && signupAllowed(env.ADMIN_EMAILS, ctx.body.email))) return;', // only a listed sign-up loses its password
+    "!user.emailVerified && signupAllowed(env.ADMIN_EMAILS, user.email)",
+    'if (!signupAllowed(env.ADMIN_EMAILS, user.email)) return;', // an unlisted reset resets, and verifies nothing
+    'sendVerificationEmail: ({ user, url }) => (signupAllowed(env.ADMIN_EMAILS, user.email) ? Promise.resolve() : send(user.email, "Verify your email", url)),',
+  ])
+    expect(src).toContain(t);
+  expect(src).not.toContain("requireEmailVerification");
+  expect(src).not.toMatch(/admin-takeover|revokeUnprovenSessions|refuseStaleSignIn|update: \{/);
   expect(src.match(/databaseHooks:/g)).toHaveLength(1);
-  for (const o of [{ admin: true, inviteOnly: true }, { inviteOnly: true }, {}]) expect(compose(o)).not.toMatch(/revokeUnprovenSessions|refuseStaleSignIn/);
+  for (const o of [{ admin: true, inviteOnly: true }, { inviteOnly: true }, {}]) expect(compose(o)).not.toContain("admin-signup");
 });

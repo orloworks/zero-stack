@@ -2,6 +2,7 @@ import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, editJson, needKey, replaceAnchor } from "../anchor";
+import { signUpNotice } from "./invite-only";
 import { ADMIN_TEST_DEV_DEPS } from "../versions";
 import type { Config } from "../flags";
 
@@ -30,6 +31,10 @@ export function installAdmin(dir: string, config: Config): void {
   // The matcher behind ADMIN_EMAILS is the invite-only one (E5): one copy, one test.
   if (!config.inviteOnly) cpSync(join(template, "auth/invite-only/src/signup-allowlist.ts"), join(dir, "src/signup-allowlist.ts"));
   if (!config.inviteOnly) cpSync(join(template, "auth/invite-only/tests/signup-allowlist.test.ts"), join(dir, "tests/signup-allowlist.test.ts"));
+  // A listed address signs up with no session (#153, the admin-signup plugin in auth.ts): the page shows the invite-only notice instead of going to "/".
+  const page = "pages/sign-up.svelte";
+  if (!config.inviteOnly)
+    editFile(dir, page, (s) => signUpNotice(replaceAnchor(s, '      else {\n        location.href = "/";\n', '      else if (!res.data?.token) sent = true;\n      else {\n        location.href = "/";\n', page)));
 
   // The email test's second case signs up a real (unverified) user and asks for a reset: an invite-only admin app mails them a set-password link.
   if (config.inviteOnly) {

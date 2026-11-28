@@ -476,9 +476,9 @@ test("svelte --invite-only gates user creation in auth.ts, ships the matcher and
   // The gate checks a proven email: verification is required. Password after verification: the sign-up's password is replaced by a random one, every mail to an
   // unverified user is a set-password (reset) link and never a verify link, and a valid set-password token marks the email verified. Nothing is deleted.
   expect(auth).toContain("requireEmailVerification: true,");
-  for (const t of ['id: "invite-only"', 'ctx.path === "/sign-up/email"', "password: crypto.randomUUID()", 'ctx.path === "/reset-password"', "{ emailVerified: true }", 'ctx.path === "/sign-in/email"', "found.user.emailVerified", '"Set your password"', "`reset-password:${token}`", 'import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api"',
-    // Re-checked when the inbox is proven; mail only for an accepted request and only when no unexpired link exists.
-    "signupAllowed(env.SIGNUP_ALLOWLIST, found.user.email)", "signupAllowed(env.SIGNUP_ALLOWLIST, user.email)) throw", 'code: "INVALID_TOKEN"', 'returned.body?.code === "INVALID_EMAIL_OR_PASSWORD"', 'operator: "starts_with", value: "reset-password:"'])
+  for (const t of ['id: "invite-only"', 'ctx.path === "/sign-up/email"', "password: crypto.randomUUID()", 'ctx.path === "/reset-password"', "{ emailVerified: true }", 'ctx.path === "/sign-in/email"', '!user.emailVerified && signupAllowed(env.SIGNUP_ALLOWLIST, user.email)', '"Set your password"', "`reset-password:${token}`", 'import { APIError, createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api"',
+    // Re-checked when the inbox is proven; mail only for an accepted request (sign-in: the wrong-password refusal) and only when no unexpired link exists.
+    "signupAllowed(env.SIGNUP_ALLOWLIST, user.email)) throw", 'code: "INVALID_TOKEN"', 'returned.body?.code === "INVALID_EMAIL_OR_PASSWORD"', 'operator: "starts_with", value: "reset-password:"'])
     expect(auth).toContain(t);
   for (const t of ["emailVerification", "sendVerificationEmail", "autoSignInAfterVerification", "sendOnSignIn", "deleteUser", "Verify your email", "latest-signup-wins"]) expect(auth).not.toContain(t);
   const signIn = read("pages/sign-in.svelte");
@@ -626,10 +626,11 @@ test("svelte --admin ships the module, guard, schema, pages and tests, edits the
   const account = read("pages/settings.svelte");
   for (const t of ["let { user, admin }: Props", 'href="/admin"']) expect(account).toContain(t);
   for (const t of ["admin list", "verified yet", "sendVerification"]) expect(account).not.toContain(t); // never tells an unverified user their address is listed (#153)
-  expect(existsSync(join(dir, "src/admin-takeover.ts"))).toBe(true);
+  expect(existsSync(join(dir, "src/admin-takeover.ts"))).toBe(false); // #153: replaced by the set-password plugin in auth.ts
+  expect(read("pages/sign-up.svelte")).toContain("Check your inbox to finish signing up."); // a listed sign-up gets no session
   expect(read("pages/settings.server.ts")).toContain("admin: adminAccess(user)");
   const agents = read("AGENTS.md");
-  for (const t of ["## Admin area", "ADMIN_EMAILS", "sign up with an email on `ADMIN_EMAILS` and prove it from the inbox", "src/admin-takeover.ts", "audit_entry", "refused with a 404 on purpose", "set role"]) expect(agents).toContain(t);
+  for (const t of ["## Admin area", "ADMIN_EMAILS", "sign up with an email on `ADMIN_EMAILS` and prove it from the inbox", "no session and no password", "must apply the same rules", "audit_entry", "refused with a 404 on purpose", "set role"]) expect(agents).toContain(t);
   expect(agents).not.toContain("${");
   expect(agents).toContain("Every admin change writes exactly one audit entry");
   expect(agents).toContain("self-delete. The deleted user's email");

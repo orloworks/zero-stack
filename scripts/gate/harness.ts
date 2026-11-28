@@ -5,6 +5,7 @@ import { Database } from "bun:sqlite";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { killChildren, spawnTracked } from "../../src/children";
+import { signupAllowed } from "../../template/auth/invite-only/src/signup-allowlist";
 import { editEnv } from "./env";
 import { firstLink, linkByPath, mailIds } from "./inbox";
 
@@ -51,7 +52,7 @@ export type RequestOptions = {
 export type MakeUser = {
   password: string;
   name?: string; // sign-up name (default "Gate")
-  inviteLink?: boolean; // --invite-only: finish through the mailed set-password link (default true); false stops after the sign-up, with no session
+  inviteLink?: boolean; // --invite-only, or an address on ADMIN_EMAILS: finish through the mailed set-password link (default true); false stops after the sign-up, with no session
   markVerified?: boolean; // otherwise: set emailVerified in the database (default true); false leaves the user unverified
   prefix?: string; // put in front of the failure messages of a sign-up with a password
   requireSignIn?: boolean; // otherwise: throw when the sign-in after the sign-up is refused (default: carry on with whatever cookie it gave)
@@ -60,7 +61,7 @@ export type MakeUser = {
 
 export type GateHarness = ReturnType<typeof createHarness>;
 
-export function createHarness(o: { app: string; vp: string; turnstile: boolean; inviteOnly: boolean }) {
+export function createHarness(o: { app: string; vp: string; turnstile: boolean; inviteOnly: boolean; admin?: boolean }) {
   const { app, vp } = o;
   const envFile = join(app, ".env");
   const voidDir = join(app, ".void");
@@ -216,10 +217,12 @@ export function createHarness(o: { app: string; vp: string; turnstile: boolean; 
     if (!inn.ok || !/session_token=/.test(cookieOf(inn))) throw new Error(`sign-in after set-password for ${address} -> ${inn.status}`);
     return cookieOf(inn);
   };
+  // --admin without --invite-only (#153): an address on the ADMIN_EMAILS the dev server was started with signs up as an invited one does (no session; the link verifies it).
+  const listed = (address: string) => !!o.admin && !o.inviteOnly && signupAllowed(/^ADMIN_EMAILS=(.*)$/m.exec(readFileSync(envFile, "utf8"))?.[1] ?? "", address);
   // Returns the user's session cookie ("" when the options leave no session).
   const makeUser = async (address: string, u: MakeUser): Promise<string> => {
     const { password, name = "Gate", inviteLink = true, markVerified = true, prefix = "", requireSignIn = false, base } = u;
-    if (o.inviteOnly) {
+    if (o.inviteOnly || listed(address)) {
       if (inviteLink) return signUpInvited(address, password, base);
       if (!(await authPost("/api/auth/sign-up/email", { name, email: address, password: "" }, base)).ok) throw new Error(`${prefix}sign-up for ${address} failed`);
       return "";

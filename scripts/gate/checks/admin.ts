@@ -17,7 +17,7 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
     const rows = (table: string, sql: string, ...args: (string | number)[]) => h.withDb(table, (d) => d.query(sql).all(...args) as any[], { readonly: true });
     const ts = Date.now();
     const addr = (n: string) => `${n}-${ts}@example.com`;
-    const [boss, plain, owner2, victim, other] = [addr("boss"), addr("plain"), addr("owner2"), addr("victim"), addr("other")];
+    const [boss, plain, owner2, owner3, victim, other] = [addr("boss"), addr("plain"), addr("owner2"), addr("owner3"), addr("victim"), addr("other")];
     const call = (b: string, method: string, path: string, cookie = "", body?: object) => h.request(path, { base: b, method, redirect: "manual", cookie, body });
     const html = (b: string, path: string, cookie = "") => call(b, "GET", path, cookie).then(async (r) => ({ status: r.status, text: await r.text(), location: r.headers.get("location") }));
     const sessionUser = (b: string, cookie: string) => fetch(`${b}/api/auth/get-session`, { headers: { cookie } }).then((r) => r.json() as Promise<any>).then((j) => j?.user ?? null);
@@ -41,9 +41,13 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
     const noMail = async (a: string) => { if (rows("audit_entry", "SELECT 1 FROM audit_entry WHERE actor_email = ? OR target_email = ? OR detail LIKE ?", a.toLowerCase(), a.toLowerCase(), `%${a.toLowerCase()}%`).length) throw new Error(`the audit log still holds ${a}`); };
 
     try {
-      let b = await withAdmins(`${boss},${owner2}`);
+      // Without --invite-only a listed sign-up gets no session (#153), so owner2 is squatted before the owner lists it: an ordinary sign-up (a session, the squatter's
+      // password, unverified, a verify link in the owner's inbox); then a restart puts owner2 and owner3 (a fresh address) on the list.
+      let b = await withAdmins(config.inviteOnly ? `${boss},${owner2}` : boss);
       const bossU = await mk(b, boss), plainU = await mk(b, plain), victimU = await mk(b, victim), otherU = await mk(b, other);
-      const ownerU = config.inviteOnly ? null : await mk(b, owner2, false); // listed, not verified: sign-in waits on nothing here
+      const ownerU = config.inviteOnly ? null : await mk(b, owner2, false);
+      const [squatLink] = ownerU ? await waitMails(b, "Verify your email", owner2, 1) : []; // read before the restart: the dev inbox does not survive one
+      if (ownerU) b = await withAdmins(`${boss},${owner2},${owner3}`);
       // 404 for signed out, a signed-in non-admin and a listed but unverified user; 200 for the admin.
       const any = [["signed out", ""], ["non-admin", plainU.cookie], ...(ownerU ? [["listed, unverified", ownerU.cookie]] : [])] as [string, string][];
       for (const [who, cookie] of any) await expectAll(b, who, cookie, victimU.id, () => 404);
@@ -259,21 +263,32 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
       if ((await acct(plainU.cookie)).includes('href="/admin"') || (await acct(plainU.cookie)).includes("admin list")) throw new Error("a non-admin's Account page mentions admin");
       if (ownerU) {
         if ((await acct(ownerU.cookie)).includes("admin list")) throw new Error("a listed, unverified user's Account page mentions the admin list");
-        // Takeover (#153): the squatter signed up as the owner's address (session, own password); the owner's click on the real verify mail must end that session and
-        // password, mail a reset link, and leave only the owner able to sign in, as admin.
-        const [verifyLink] = await waitMails(b, "Verify your email", owner2, 1);
-        if (!verifyLink) throw new Error("no verify mail for a listed sign-up in the dev inbox");
-        await h.follow(verifyLink, b);
-        if (!isVerified(owner2)) throw new Error("the owner's verify link did not verify the address");
-        if (await sessionUser(b, ownerU.cookie)) throw new Error("the squatter's session survived the owner's verification");
-        if ((await signIn(b, owner2)).ok) throw new Error("the squatter's password still signs in after the owner's verification");
-        const [ownerLink] = await waitMails(b, "Reset your password", owner2, 1);
-        if (!ownerLink) throw new Error("no reset mail after a listed address was verified");
+        // No session first (#153). A sign-up with a listed address: no session or cookie, a set-password mail and no verify mail, and its password is refused as a wrong one is.
+        const answer = async (r: Response) => `${r.status} ${await r.text()}`;
+        const wrongPw = await answer(await signIn(b, plain, "not-the-password"));
+        const up = await authPost(b, "/api/auth/sign-up/email", { name: "Owner", email: owner3, password: GATE_PW });
+        if (!up.ok || cookieOf(up) || ((await up.json()) as { token?: unknown }).token !== null) throw new Error(`a listed sign-up -> ${up.status}, cookie ${cookieOf(up) ? "set" : "none"}`);
+        if (!(await waitMails(b, SET_PW, owner3, 1)).length || (await h.mailUrl("Verify your email", owner3, b))) throw new Error("a listed sign-up was not mailed exactly a set-password link");
+        if ((await answer(await signIn(b, owner3))) !== wrongPw) throw new Error("a listed sign-up's own password was not refused as a wrong password");
+        // The squatter: account changes are 403, the owner's old verify link does not verify, and the squatter's password is refused as a wrong one.
+        for (const [path, body] of [["/api/auth/change-password", { currentPassword: GATE_PW, newPassword: "squatter-new-pw-1" }], ["/api/auth/update-user", { name: "Mine" }]] as const)
+          if ((await h.authPost(path, body, b, ownerU.cookie)).status !== 403) throw new Error(`the squatter's ${path} was not refused`);
+        if (!squatLink) throw new Error("no verify mail for the squatter's sign-up before the address was listed");
+        await h.follow(squatLink, b);
+        if (isVerified(owner2)) throw new Error("the verify link verified a listed address");
+        // The owner asks for a link: the answer anyone gets, and the mail is a set-password link.
+        const ask = (email: string) => authPost(b, "/api/auth/send-verification-email", { email }).then(answer);
+        if ((await ask(owner2)) !== (await ask(victim))) throw new Error("send-verification-email answered a listed address differently");
+        const [ownerLink] = await waitMails(b, SET_PW, owner2, 1);
+        if (!ownerLink) throw new Error("send-verification-email did not mail a listed address a set-password link");
+        if ((await answer(await signIn(b, owner2))) !== wrongPw) throw new Error("the squatter's password was not refused as a wrong password");
         const OWNER_PW = "owner-chose-this-1";
-        if (!(await authPost(b, "/api/auth/reset-password", { newPassword: OWNER_PW, token: await h.resetToken(ownerLink, "owner reset", b) })).ok) throw new Error("the owner's reset link did not set a password");
+        if (!(await setPassword(b, ownerLink, OWNER_PW)).ok || !isVerified(owner2)) throw new Error("the set-password link did not set the password and verify the address");
+        if (await sessionUser(b, ownerU.cookie)) throw new Error("the squatter's session survived the owner's set-password link");
+        if ((await signIn(b, owner2)).ok) throw new Error("the squatter's password signs in after the owner set one");
         const own = await signIn(b, owner2, OWNER_PW);
         if (!own.ok || (await call(b, "GET", "/admin", cookieOf(own))).status !== 200) throw new Error("the owner cannot sign in and open /admin after setting a password");
-        console.log("gate: admin takeover: verifying a listed address ends the squatter's session and password; only the owner's reset link gets in");
+        console.log("gate: admin first step (#153): a listed sign-up gets no session or cookie and a set-password mail, no verify mail; the squatter's change-password and update-user are 403 and the old verify link does not verify; send-verification-email mails the set-password link; sign-in before it is refused as a wrong password; the link verifies the owner, ends the squatter's session and opens /admin");
       }
 
       // Onboarding (E14): "signed up" and "email verified" come from the user row, declared steps from onboarding_step; the list shows "n of m" and user detail the steps.

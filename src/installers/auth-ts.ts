@@ -68,16 +68,10 @@ const inviteOnlyUserCreate = (db: boolean) => `      create: {
 const BANNED_MESSAGE = "This account has been blocked. Contact the site owner.";
 const lastSignIn = `    additionalFields: { lastSignInAt: { type: "date", required: false, input: false } },`;
 // The only write at sign-in (E9): the guard is the only writer of role (O3).
-const ADMIN_SESSION_CREATE = (inviteOnly: boolean) => `      create: {
-        before: async (session, ctx) => {${inviteOnly ? "" : `
-          await refuseStaleSignIn((user) => isAdmin(env.ADMIN_EMAILS, user))(session, ctx);`}
+const ADMIN_SESSION_CREATE = `      create: {
+        before: async (session, ctx) => {
           await ctx?.context.internalAdapter.updateUser(session.userId, { lastSignInAt: new Date() });
         },
-      },`;
-// --admin without --invite-only: a listed address that /verify-email verifies loses every session and its password and is mailed a set-password link (src/admin-takeover.ts),
-// so whoever signed up with the owner's address first cannot become admin when the owner clicks the link.
-const ADMIN_VERIFY_UPDATE = `      update: {
-        after: revokeUnprovenSessions((user) => isAdmin(env.ADMIN_EMAILS, user)),
       },`;
 // After any user is deleted (self-delete or the admin plugin's remove-user). --admin: sweep the files once more (an upload that raced the delete), then clear
 // the user's email from the audit log. --payments: delete the Stripe plugin's subscription rows, which have no foreign key to cascade (it logs its own failure).
@@ -106,25 +100,89 @@ function databaseHooks(parts: DatabaseHookParts): string[] {
   return body ? [`  databaseHooks: {\n${body}  },`] : [];
 }
 
-// Password after verification: the inbox owner picks the password, so a password chosen before the inbox is proven never signs in (an attacker who signs up an
-// invited address first, or after the owner, gets nothing). A plugin, so its hooks run after the captcha plugin and coexist with the account-deletion hook.
-// - sign-up: the body's password is replaced by a random one nobody sees (the page sends none). Hooks run before Better Auth validates the body.
-// - sign-up, repeat sign-up and sign-in for an unverified user: mail a set-password link, a Better Auth reset token. There is no emailVerification config,
-//   so Better Auth never mints a plain verify link (/send-verification-email answers 400). Nothing is deleted, so a repeat sign-up cannot lock the owner out.
-//   Mail goes only for a request Better Auth accepted (sign-in: only the wrong-password refusal), only while the address is on the list, and only when the user
-//   has no unexpired set-password or reset link, so a new one goes out after the last expires or is used.
-// - reset-password: a valid token proves the inbox, so the reset marks an unverified user verified once Better Auth accepted the new password (after-hook), if the
-//   list still holds the address; if not, the reset is refused with Better Auth's invalid-token error (before-hook). Verified users reset as usual. The reset then replaces the random password.
-const invitePlugin = (db: boolean) => `(() => {
+// Password after verification: the inbox owner picks the password, so a password chosen before the inbox is proven never signs in and never gets a session.
+// It covers the invite-only allowlist (every sign-up) and, with --admin alone, an address on ADMIN_EMAILS (#153): `listed` is the generated check for either list.
+// A plugin, so its hooks run after the captcha plugin and coexist with the account-deletion hook. "Unproven" is a listed, unverified user, read fresh at the start of
+// each request, so no request that started before the reset verified the user can outlive it.
+// - sign-up: the body's password is replaced by a random one nobody sees (before Better Auth validates the body; with --invite-only every sign-up, which the user-create
+//   hook gates). A sign-up that signed an unproven user in loses its session and cookie before the response leaves (--invite-only never makes one: requireEmailVerification).
+// - sign-in for an unproven user: the body's password is replaced by a random one, so Better Auth refuses it as a wrong password (after its origin check), and a probe
+//   cannot tell the address is listed.
+// - sign-up, sign-in and /send-verification-email for an unproven user: mail a set-password link, a Better Auth reset token, only for a request Better Auth accepted
+//   (sign-in: only the wrong-password refusal) and only when the user has no unexpired set-password or
+//   reset link, so a new one goes out after the last expires or is used. Without --invite-only the plain verify mail is never sent to a listed address (sendVerificationEmail).
+// - /change-password and /update-user are refused for an unproven session user (an account squatted before the address was listed). /set-password is server-only.
+// - /verify-email: a token for a listed address is answered as an invalid token (Better Auth's own answer, origin check included), so only the set-password link verifies.
+// - reset-password: a valid token proves the inbox, so the reset marks an unproven user verified once Better Auth accepted the new password (after-hook); it also ends every
+//   session (revokeSessionsOnPasswordReset). With --invite-only an unverified user the list no longer holds is refused with Better Auth's invalid-token error.
+const setPasswordPlugin = (id: string, listed: (email: string) => string, inviteOnly: boolean) => `(() => {
   // The user a valid set-password token belongs to, from the before-hook to the after-hook of the same request (both see one context object).
   const proven = new WeakMap(); // context -> user id
+  const unproven = async (user: { email: string; emailVerified: boolean } | null | undefined) => !!user && !user.emailVerified && ${listed("user.email")};
+  const mailSetPassword = async (context: AuthContext, user: { id: string; email: string }) => {
+    const unexpired = await context.adapter.findOne({
+      model: "verification",
+      where: [
+        { field: "value", value: user.id },
+        { field: "identifier", operator: "starts_with", value: "reset-password:" },
+        { field: "expiresAt", operator: "gt", value: new Date() },
+      ],
+    });
+    if (unexpired) return;
+    const token = crypto.randomUUID().replaceAll("-", "");
+    const expiresIn = context.options.emailAndPassword?.resetPasswordTokenExpiresIn ?? 3600;
+    await context.runInBackgroundOrAwait(
+      (async () => {
+        const identifier = \`reset-password:\${token}\`;
+        await context.internalAdapter.createVerificationValue({ value: user.id, identifier, expiresAt: new Date(Date.now() + expiresIn * 1000) });
+        try {
+          await send(user.email, "Set your password", \`\${context.baseURL}/reset-password/\${token}?callbackURL=%2Freset-password\`);
+        } catch (e) {
+          // A link nobody got would block the next one for an hour (the unexpired-row check above); keep the send error if the delete fails too.
+          await context.internalAdapter.deleteVerificationByIdentifier(identifier).catch((d) => console.error("could not delete the unsent set-password link:", d instanceof Error ? d.name : "unknown error"));
+          throw e;
+        }
+      })(),
+    );
+  };
+  const byEmail = async (context: AuthContext, email: unknown) => (typeof email === "string" ? (await context.internalAdapter.findUserByEmail(email.toLowerCase()))?.user : undefined);
   return {
-      id: "invite-only",
+      id: "${id}",
       hooks: {
         before: [
           {
             matcher: (ctx) => ctx.path === "/sign-up/email",
-            handler: createAuthMiddleware(async (ctx) => ({ context: { body: { ...ctx.body, password: crypto.randomUUID() + crypto.randomUUID() } } })),
+            handler: createAuthMiddleware(async (ctx) => {${inviteOnly ? "" : `
+              if (!(typeof ctx.body?.email === "string" && ${listed("ctx.body.email")})) return;`}
+              return { context: { body: { ...ctx.body, password: crypto.randomUUID() + crypto.randomUUID() } } };
+            }),
+          },
+          {
+            matcher: (ctx) => ctx.path === "/sign-in/email",
+            handler: createAuthMiddleware(async (ctx) => {
+              // A password nobody knows: Better Auth runs its origin check and refuses with its own wrong-password error and timing.
+              if (await unproven(await byEmail(ctx.context, ctx.body?.email))) return { context: { body: { ...ctx.body, password: crypto.randomUUID() + crypto.randomUUID() } } };
+            }),
+          },
+          {
+            matcher: (ctx) => ctx.path === "/change-password" || ctx.path === "/update-user",
+            handler: createAuthMiddleware(async (ctx) => {
+              const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
+              if (session && (await unproven(await ctx.context.internalAdapter.findUserById(session.user.id))))
+                throw APIError.from("FORBIDDEN", { code: "SET_PASSWORD_FIRST", message: "Set your password from the link mailed to you first." });
+            }),
+          },
+          {
+            matcher: (ctx) => ctx.path === "/verify-email",
+            handler: createAuthMiddleware(async (ctx) => {
+              let claims; // read, not trusted: a forged token can only make its own request fail
+              try {
+                claims = JSON.parse(atob(String(ctx.query?.token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+              } catch {
+                return; // not a token Better Auth would accept either
+              }
+              for (const email of [claims?.email, claims?.updateTo]) if (typeof email === "string" && ${listed("email")}) return { context: { query: { ...ctx.query, token: "listed" } } };
+            }),
           },
           {
             matcher: (ctx) => ctx.path === "/reset-password",
@@ -134,7 +192,7 @@ const invitePlugin = (db: boolean) => `(() => {
               if (!found || found.expiresAt <= new Date()) return;
               const user = await ctx.context.internalAdapter.findUserById(found.value);
               if (!user || user.emailVerified) return;
-              if (!${allowed(db, "user.email")}) throw new APIError("BAD_REQUEST", { code: "INVALID_TOKEN", message: "Invalid token" });
+              if (!${listed("user.email")}) ${inviteOnly ? 'throw new APIError("BAD_REQUEST", { code: "INVALID_TOKEN", message: "Invalid token" });' : "return;"}
               proven.set(ctx.context, user.id);
             }),
           },
@@ -149,43 +207,29 @@ const invitePlugin = (db: boolean) => `(() => {
             }),
           },
           {
-            matcher: (ctx) => ctx.path === "/sign-up/email" || ctx.path === "/sign-in/email",
+            matcher: (ctx) => ctx.path === "/sign-up/email" || ctx.path === "/sign-in/email" || ctx.path === "/send-verification-email",
             handler: createAuthMiddleware(async (ctx) => {
               const returned = ctx.context.returned;
               if (isAPIError(returned) && !(ctx.path === "/sign-in/email" && returned.body?.code === "INVALID_EMAIL_OR_PASSWORD")) return;
-              const email = ctx.body?.email;
-              const found = typeof email === "string" && (await ctx.context.internalAdapter.findUserByEmail(email.toLowerCase()));
-              if (!found || found.user.emailVerified || !${allowed(db, "found.user.email")}) return;
-              const unexpired = await ctx.context.adapter.findOne({
-                model: "verification",
-                where: [
-                  { field: "value", value: found.user.id },
-                  { field: "identifier", operator: "starts_with", value: "reset-password:" },
-                  { field: "expiresAt", operator: "gt", value: new Date() },
-                ],
-              });
-              if (unexpired) return;
-              const token = crypto.randomUUID().replaceAll("-", "");
-              const expiresIn = ctx.context.options.emailAndPassword?.resetPasswordTokenExpiresIn ?? 3600;
-              await ctx.context.runInBackgroundOrAwait(
-                (async () => {
-                  const identifier = \`reset-password:\${token}\`;
-                  await ctx.context.internalAdapter.createVerificationValue({ value: found.user.id, identifier, expiresAt: new Date(Date.now() + expiresIn * 1000) });
-                  try {
-                    await send(found.user.email, "Set your password", \`\${ctx.context.baseURL}/reset-password/\${token}?callbackURL=%2Freset-password\`);
-                  } catch (e) {
-                    // A link nobody got would block the next one for an hour (the unexpired-row check above); keep the send error if the delete fails too.
-                    await ctx.context.internalAdapter.deleteVerificationByIdentifier(identifier).catch((d) => console.error("could not delete the unsent set-password link:", d instanceof Error ? d.name : "unknown error"));
-                    throw e;
-                  }
-                })(),
-              );
+              const user = await byEmail(ctx.context, ctx.body?.email);
+              if (!user || !(await unproven(user))) return;
+              const token = (returned as { token?: unknown } | undefined)?.token;
+              if (typeof token === "string") {
+                // Sign-up signed the unproven user in: take the cookie off the response first, then end the session.
+                ctx.context.responseHeaders?.delete("set-cookie");
+                await ctx.context.internalAdapter.deleteSession(token);
+              }
+              await mailSetPassword(ctx.context, user);
+              if (typeof token === "string") return ctx.json({ ...(returned as object), token: null });
             }),
           },
         ],
       },
     };
 })()`;
+const invitePlugin = (db: boolean) => setPasswordPlugin("invite-only", (email) => allowed(db, email), true);
+// --admin without --invite-only: the same plugin for ADMIN_EMAILS (src/signup-allowlist.ts is the matcher behind isAdmin too).
+const ADMIN_SIGNUP_PLUGIN = setPasswordPlugin("admin-signup", (email) => `signupAllowed(env.ADMIN_EMAILS, ${email})`, false);
 export const INVITE_ONLY_PLUGIN = invitePlugin(false);
 
 // --payments (src/plans.ts, src/stripe.ts, src/billing.ts). Better Auth's Stripe plugin owns checkout, the portal, the webhook and the subscription table;
@@ -214,6 +258,7 @@ export function composeAuthTs(config: Config): string {
   const zeroPlugins = [
     config.turnstile && 'captcha({ provider: "cloudflare-turnstile", secretKey: turnstileSecret(env.TURNSTILE_SECRET_KEY, env.BETTER_AUTH_URL) })',
     config.inviteOnly && invitePlugin(!!config.admin),
+    config.admin && !config.inviteOnly && ADMIN_SIGNUP_PLUGIN,
     config.admin && `admin({ bannedUserMessage: "${BANNED_MESSAGE}" })`,
     config.admin && `adminGuard({ isAdmin: (user) => isAdmin(env.ADMIN_EMAILS, user), audit: recordAudit${config.storage ? ", purge: purgeUserFiles" : ""}${config.marketing ? ", removeSubscriber: removeSubscriberOrRefuse" : ""}${config.payments ? ", cancelBilling: (id) => cancelSubscriptions(env, id)" : ""} })`,
     config.payments && "...billingPlugins(env)",
@@ -234,24 +279,25 @@ export function composeAuthTs(config: Config): string {
   },${config.inviteOnly ? "" : `
   emailVerification: {
     sendOnSignUp: true,
-    sendVerificationEmail: ({ user, url }) => send(user.email, "Verify your email", url),
+    sendVerificationEmail: ${config.admin ? '({ user, url }) => (signupAllowed(env.ADMIN_EMAILS, user.email) ? Promise.resolve() : send(user.email, "Verify your email", url)), // a listed address gets the set-password link instead (#153)' : '({ user, url }) => send(user.email, "Verify your email", url),'}
   },`}`,
         ]
       : []),
     // svelte: the one plugins and trustedOrigins keys come from the auth extension (below); react, vue and solid keep their file byte for byte.
     ...(svelte ? ["  plugins: app.plugins,", "  trustedOrigins: app.trustedOrigins,"] : zeroPlugins.length ? [`  plugins: [${zeroPlugins.join(", ")}],`] : []),
     ...databaseHooks({
-      user: [...(config.inviteOnly ? [inviteOnlyUserCreate(!!config.admin)] : []), ...(config.admin && !config.inviteOnly ? [ADMIN_VERIFY_UPDATE] : []), ...(config.admin || (config.payments && config.accountDeletion) ? [userDelete(config)] : [])],
-      session: config.admin ? [ADMIN_SESSION_CREATE(!!config.inviteOnly)] : [],
+      user: [...(config.inviteOnly ? [inviteOnlyUserCreate(!!config.admin)] : []), ...(config.admin || (config.payments && config.accountDeletion) ? [userDelete(config)] : [])],
+      session: config.admin ? [ADMIN_SESSION_CREATE] : [],
     }),
     ...userOption(config),
     // Better Auth skips the password for sessions under freshAge, so this hook requires it.
     ...(config.accountDeletion ? [DELETE_PASSWORD_HOOK] : []),
   ];
   const del = (config.accountDeletion || config.admin) && config.storage;
-  const ba = config.accountDeletion || config.inviteOnly ? `import { APIError, createAuthMiddleware${config.inviteOnly ? ", isAPIError" : ""} } from "better-auth/api";\n` : "";
+  const plugin = config.inviteOnly || config.admin; // the set-password plugin
+  const ba = config.accountDeletion || plugin ? `${plugin ? 'import type { AuthContext } from "better-auth";\n' : ""}import { APIError, createAuthMiddleware${plugin ? ", getSessionFromCtx, isAPIError" : ""} } from "better-auth/api";\n` : "";
   return `import { defineAuth } from "void/auth";
-${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && !config.inviteOnly ? 'import { refuseStaleSignIn, revokeUnprovenSessions } from "./src/admin-takeover";\n' : ""}${config.inviteOnly ? (config.admin ? 'import { inviteAllowed } from "./src/invites";\n' : 'import { signupAllowed } from "./src/signup-allowlist";\n') : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
+${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && config.inviteOnly ? 'import { inviteAllowed } from "./src/invites";\n' : plugin ? 'import { signupAllowed } from "./src/signup-allowlist";\n' : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
 export default defineAuth(({ defaults${svelte || zeroPlugins.length ? ", env" : ""} }) => ${svelte ? `{
   const app = extendAuth([${zeroPlugins.join(", ")}], authExtension(env), defaults.trustedOrigins);
   return {` : "({"}

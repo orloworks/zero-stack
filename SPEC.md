@@ -265,10 +265,15 @@ in `AGENTS.md`.
     `void/db` query, the U2 departure; 50 a page, newest first, "Showing 51–100 of 128"), User detail (status line from
     `userStatus`, the fixing action, sessions with "This device", ban with an optional admin-only reason, delete with a typed
     email, "View audit log"), Audit log (`?user=` filter). The Account page gets an Admin link for admins and shows nobody
-    anything about the list. Without `--invite-only`, when `/verify-email` verifies a listed address (`src/admin-takeover.ts`, the
-    `databaseHooks.user.update.after` hook) every session of that user ends, the password becomes a random one, and the address is mailed a
-    reset link, so whoever signed up with the owner's address first cannot become admin (#153); a failed mail is logged and Forgot password
-    still works. A sign-in already past its password check when that happens is refused at session creation (`refuseStaleSignIn`, the admin `databaseHooks.session.create.before` hook: for an admin address on `/sign-in/email` it re-checks the sent password against the current hash). Only `/verify-email` runs the guard: any provider you add that marks an email verified (social sign-in, magic link, OTP) must also run it, or the app must use `--invite-only`. Success copy says
+    anything about the list. Without `--invite-only`, a listed address gets no session first (#153, the `admin-signup` plugin in
+    `auth.ts`: the invite-only plugin with `ADMIN_EMAILS` as its list). Its sign-up password is replaced by a random one, no session
+    or cookie is made, the page shows "Check your inbox to finish signing up." and the address is mailed a set-password link instead of
+    "Verify your email". While the user is listed and unverified (read fresh at the start of each request), sign-in is refused with
+    the wrong-password error, `/change-password` and `/update-user` are refused (an account squatted before the address was listed),
+    `/verify-email` answers as for an invalid token, and `/send-verification-email` mails the set-password link with the usual
+    response. A successful reset marks the user verified and ends every session (`revokeSessionsOnPasswordReset`), so only the inbox
+    owner gets in. Unlisted addresses keep today's sign-up, sign-in and verify link. Limit: a provider you add that marks an email
+    verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Success copy says
     "requested", never "sent". Every form uses `runAction` (`src/lib/admin-action.ts`: pending, done, done-unaudited, error).
   - **Send link**: `POST /api/admin/users/:id/send-link` calls `requestPasswordReset` on the server (no Turnstile token
     needed) and audits it, and refuses a missing or foreign `Origin` with 403; with `--invite-only` an unverified user's link is mailed as "Set your password".
