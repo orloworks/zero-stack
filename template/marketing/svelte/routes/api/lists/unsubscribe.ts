@@ -2,7 +2,7 @@ import { defineHandler } from "void";
 import { unsubscribe } from "../../../src/consent";
 import { fields } from "../../../src/lib/fields";
 
-// The one-click unsubscribe (RFC 8058): the List-Unsubscribe header of every marketing mail points here, and the unsubscribe page posts here.
+// The one-click unsubscribe (RFC 8058): the List-Unsubscribe header of every marketing mail points here. The unsubscribe page posts to its own leave action.
 // It needs no sign-in, no cookie and no Origin, and that is the whole exemption: it does not call requireSameOrigin and never reads a session (no getUser,
 // requireAuth or cookie), and it acts only on the secret token in its own address. Void applies no origin check to a route handler; Better Auth's
 // check covers /api/auth only. Every other route under /api/lists calls requireSameOrigin.
