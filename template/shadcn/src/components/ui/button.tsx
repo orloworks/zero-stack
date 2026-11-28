@@ -22,6 +22,7 @@ const buttonVariants = cva(
 );
 
 // shortcut: no `asChild`/Slot; run `bunx shadcn add button` to replace with the full component.
+// Defaults to type="button" (the lint's button-has-type rule); pass type="submit" inside a form.
 function Button({ className, variant, size, ...props }: ComponentProps<"button"> & VariantProps<typeof buttonVariants>) {
   return <button type="button" data-slot="button" className={cn(buttonVariants({ variant, size }), className)} {...props} />;
 }
