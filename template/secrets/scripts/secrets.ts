@@ -35,8 +35,8 @@ const read = (text: string) => {
     if (/^[ \t]*$/.test(l) || l.startsWith("#")) return;
     const m = ENTRY.exec(l);
     if (!m) return bad.push(`line ${i + 1}`);
-    names.push(m[1]!);
-    if (/^(|"\s*"|'\s*')$/.test(m[2]!)) empty.push(`line ${i + 1}`);
+    names.push(m[1] ?? ""); // group 1 always matches
+    if (/^(|"\s*"|'\s*')$/.test(m[2] ?? "")) empty.push(`line ${i + 1}`);
   });
   return { names, bad, empty };
 };

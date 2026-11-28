@@ -12,10 +12,18 @@ export function userKey(userId: string, name: string): string | null {
   return userPrefix(userId) + name;
 }
 
+// Void's R2 binding is typed per framework; this is the one place it is read as the Bucket this file needs.
+async function voidBucket(): Promise<Bucket> {
+  const { storage } = await import("void/storage");
+  /* oxlint-disable typescript/no-unsafe-type-assertion, quality/no-chained-type-assertions */
+  return storage as unknown as Bucket;
+  /* oxlint-enable typescript/no-unsafe-type-assertion, quality/no-chained-type-assertions */
+}
+
 // Pages through the user's prefix and batch-deletes each page; any error propagates (callers fail closed).
 export async function purgeUserFiles(userId: string, bucket?: Bucket): Promise<void> {
   // Imported on use: Void's plugin loads auth.ts at startup (vp test included), where a top-level void/storage import fails.
-  const b = bucket ?? ((await import("void/storage")).storage as unknown as Bucket);
+  const b = bucket ?? (await voidBucket());
   let cursor: string | undefined;
   do {
     const page = await b.list({ prefix: userPrefix(userId), cursor });
