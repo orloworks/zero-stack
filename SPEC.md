@@ -45,7 +45,7 @@ tests/
    in `src/versions.ts` (empty since create-void 1.11.0; see `docs/facts.md`).
 8. Write the routing block into `AGENTS.md` and a `.mcp.json` with the Cloudflare Docs
    MCP (`https://docs.mcp.cloudflare.com/mcp`). Re-run `bun install` if deps changed.
-9. Svelte only (react, vue and solid output is unchanged, byte for byte, with two exceptions: #156, the `--shadcn` alias fix, which changes react's `vite.config.ts` (`--shadcn` is react only); and create-void 1.12's lint config, which forced small edits to the react, vue and solid templates so their apps lint clean). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
+9. Svelte only (react, vue and solid output is unchanged, byte for byte, with three exceptions: #156, the `--shadcn` alias fix, which changes react's `vite.config.ts` (`--shadcn` is react only); create-void 1.12's lint config, which forced small edits to the react, vue and solid templates so their apps lint clean; and #144, a security fix that gives their sign-in and sign-up forms `method="post"`, so a submit before the page has loaded its script never puts the password in the URL). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
    before it, add the notice to every scaffold-owned file (`src/ownership.ts`: one path rule; a comment on line 1, on line 2 under a shebang, an HTML comment in a svelte or markdown file; none in JSON)
    and add `.zero-stack/upgrade-tmp` to the app's `.gitignore`; after it, write `.zero-stack/manifest.json` and `.zero-stack/base.json` (`src/manifest.ts`).
 
@@ -171,6 +171,16 @@ contribute parts to that one file and edit pages at HTML-comment markers the sve
 (`zero-stack:sign-in-notice`, `sign-in-forgot-link`, `turnstile`, `account-deletion`); a missing
 marker is a hard error like any anchor. Each add-on also appends a section to the routing block
 in `AGENTS.md`.
+
+Every svelte auth, Account and marketing form is a plain `<form method="post" action="/<page>?<name>">`
+posting to a named action in the page's `.server.ts` (#144), submitted through `useForm` once the
+page has loaded and natively before that, so no field ever lands in a URL. Auth actions call Better
+Auth through `authCall` (`src/lib/auth-form.ts`), which goes through `auth.handler` rather than
+`auth.api.*` so the rate limit, origin check and captcha plugin run (they are router steps, not
+hooks); the Turnstile widget's `cf-turnstile-response` field becomes the `x-captcha-response`
+header. The action's outcome reaches the re-run loader on the same request (`pageOutcome`), so a
+refusal shows on the page with or without JavaScript. Sign-in and sign-up redirect to `/` (303)
+and reload it after a script submit. Gate: `scripts/gate/checks/forms.ts`.
 
 - `--account-deletion` (svelte): Delete-account section on `/settings`, confirmed with the
   current password; the server always requires it (an `auth.ts` `before` hook returns 400 without

@@ -1,0 +1,164 @@
+// Module 3b (#144): the svelte auth, Account and marketing forms with JavaScript off. Each form is read from its page's HTML (its action and field names), then
+// posted as a browser would without a script: form-encoded, with an Origin header. The answer must carry no submitted field in its URL or redirect, the change must
+// happen (or the page must show the expected error), and the same POST from another origin must be refused with 403 and change nothing.
+import { cookieOf } from "../harness";
+import { type Ctx, GATE_PW } from "../shared";
+import { seedSubscriber } from "./marketing";
+
+const FOREIGN = { foreign: "https://evil.example" } as const;
+const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"; // what Cloudflare's always-pass test secret accepts
+
+export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise<void> {
+  const { config, h } = ctx;
+  if (!config.auth || config.framework !== "svelte") return;
+  const base = `http://localhost:${port}`;
+  const check = (ok: unknown, what: string) => { if (!ok) throw new Error(`forms: ${what}`); };
+  const html = async (path: string, cookie?: string) => {
+    const r = await h.request(path, { base, cookie, origin: "none" });
+    check(r.status === 200, `GET ${path} -> ${r.status}`);
+    return r.text();
+  };
+  // The form on `path` whose action is `?name`, as its page renders it: the action URL, and every field name the post below uses must be one of the page's own.
+  const formOf = async (path: string, name: string, fields: string[], cookie?: string) => {
+    const page = await html(path, cookie);
+    const action = [...page.matchAll(/<form method="post" action="([^"]+)"/g)].map((m) => m[1]!).find((a) => a.endsWith(`?${name}`));
+    check(action, `${path} has no <form method="post"> for its ${name} action`);
+    for (const f of fields) check(page.includes(`name="${f}"`), `${path} has no field named ${f}`);
+    return action!;
+  };
+  // A JavaScript-off submit: urlencoded, no redirect followed. The answer's URL and Location may not carry any field that was sent.
+  const post = async (action: string, fields: Record<string, string>, o: { cookie?: string; origin?: "same" | typeof FOREIGN } = {}) => {
+    const res = await fetch(base + action, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: o.origin === FOREIGN ? FOREIGN.foreign : base, ...(o.cookie && { cookie: o.cookie }) },
+      body: new URLSearchParams(fields),
+    });
+    for (const url of [res.url, res.headers.get("location")].filter((u): u is string => !!u)) {
+      const u = new URL(url, base);
+      for (const [k, v] of Object.entries(fields)) check(!u.searchParams.has(k) && !(v && decodeURIComponent(u.search).includes(v)), `${action}: the field ${k} is in ${url}`);
+    }
+    return { res, text: await res.text(), cookie: cookieOf(res) };
+  };
+  const refused = async (action: string, fields: Record<string, string>, cookie?: string) => {
+    const r = await post(action, fields, { cookie, origin: FOREIGN });
+    check(r.res.status === 403 && !r.cookie, `a cross-origin POST to ${action} -> ${r.res.status}${r.cookie ? " with a cookie" : ""}, expected 403`);
+  };
+  const captcha: Record<string, string> = config.turnstile ? { "cf-turnstile-response": DUMMY_TOKEN } : {};
+  const sessionUser = async (cookie: string) => ((await fetch(`${base}/api/auth/get-session`, { headers: { cookie } }).then((r) => r.json())) as { user?: { email?: string } } | null)?.user?.email;
+  const ts = Date.now();
+
+  // ---- auth: sign-up, sign-in, forgot and reset password ----
+  // With --admin alone the scaffold's ADMIN_EMAILS (@example.com) lists the address, and a listed sign-up gets no session (#153): use an unlisted one.
+  const domain = config.admin && !config.inviteOnly ? "unlisted.test" : "example.com";
+  const upFields = ["name", "email", ...(config.inviteOnly ? [] : ["password"])];
+  const signUp = await formOf("/sign-up", "signUp", upFields);
+  const fresh = `form-up-${ts}@${domain}`;
+  const upBody: Record<string, string> = { name: "Form", email: fresh, ...(config.inviteOnly ? {} : { password: GATE_PW }), ...captcha };
+  await refused(signUp, upBody);
+  check(!h.hasUser(fresh), "a cross-origin sign-up made a user");
+  if (config.turnstile) {
+    const r = await post(signUp, { ...upBody, "cf-turnstile-response": "" });
+    check(r.res.status === 200 && r.text.includes("Missing CAPTCHA response") && !r.cookie && !h.hasUser(fresh), "a sign-up with no Turnstile token was not refused on the page");
+  }
+  const up = await post(signUp, upBody);
+  if (config.inviteOnly) check(up.res.status === 200 && up.text.includes("Check your inbox to finish signing up.") && !up.cookie && h.hasUser(fresh), `invite-only sign-up -> ${up.res.status}, no notice, a cookie, or no user`);
+  else check(up.res.status === 303 && up.res.headers.get("location") === "/" && (await sessionUser(up.cookie)) === fresh, `sign-up -> ${up.res.status} ${up.res.headers.get("location")}, or no session for the new user`);
+
+  const signIn = await formOf("/sign-in", "signIn", ["email", "password"]);
+  const member = `form-in-${ts}@${domain}`;
+  await h.makeUser(member, { password: GATE_PW, base, requireSignIn: true });
+  const wrong = await post(signIn, { email: member, password: "not-the-password", ...captcha });
+  check(wrong.res.status === 200 && wrong.text.includes('role="alert"') && !wrong.cookie, `a wrong-password sign-in -> ${wrong.res.status}, no alert, or a cookie`);
+  await refused(signIn, { email: member, password: GATE_PW, ...captcha });
+  const inn = await post(signIn, { email: member, password: GATE_PW, ...captcha });
+  check(inn.res.status === 303 && inn.res.headers.get("location") === "/" && (await sessionUser(inn.cookie)) === member, `sign-in -> ${inn.res.status} ${inn.res.headers.get("location")}, or no session`);
+  let cookie = inn.cookie;
+  let password = GATE_PW;
+  console.log(`gate: forms: sign-up and sign-in post to their actions with JavaScript off (${config.inviteOnly ? "an invited sign-up shows the inbox notice" : "success is a 303 to / with the session cookie"}); a wrong password shows the error; no field in any URL; cross-origin 403`);
+
+  if (config.email) {
+    const forgot = await formOf("/forgot-password", "requestReset", ["email"]);
+    await refused(forgot, { email: member, ...captcha });
+    check(!(await h.mailUrl("Reset your password", member, base)), "a cross-origin reset request mailed a link");
+    const asked = await post(forgot, { email: member, ...captcha });
+    check(asked.res.status === 200 && asked.text.includes("If an account exists for that email"), `forgot-password -> ${asked.res.status} without the neutral answer`);
+    const [link] = await h.waitMails("Reset your password", member, 1, base);
+    check(link, "no reset mail after the forgot-password form");
+    const token = await h.resetToken(link!, "reset", base);
+    const resetPath = `/reset-password?token=${token}`;
+    const page = await html(resetPath);
+    check(page.includes(`name="token" value="${token}"`), "the reset page does not carry the token as a field");
+    const reset = await formOf(resetPath, "resetPassword", ["token", "newPassword"]);
+    check(!reset.includes(token), "the reset form's action carries the token");
+    const next = "gate-form-password-2";
+    await refused(reset, { token, newPassword: next });
+    const done = await post(reset, { token, newPassword: next });
+    check(done.res.status === 303 && done.res.headers.get("location") === "/sign-in?reset=1", `reset-password -> ${done.res.status} ${done.res.headers.get("location")}`);
+    const again = await post(reset, { token, newPassword: "gate-form-password-3" });
+    check(again.res.status === 200 && again.text.includes("This reset link has expired or was already used."), "a used reset token did not show the expired state");
+    check((await h.authPost("/api/auth/sign-in/email", { email: member, password: next }, base)).ok, "the reset password does not sign in");
+    password = next;
+    cookie = cookieOf(await h.authPost("/api/auth/sign-in/email", { email: member, password }, base)); // the reset ended every session
+    console.log("gate: forms: forgot and reset password post to their actions with JavaScript off; the token is a field, never in the action; a used token shows the expired state; cross-origin 403");
+  }
+
+  // ---- Account: change password and delete account ----
+  const change = await formOf("/settings", "changePassword", ["currentPassword", "newPassword"], cookie);
+  const newer = "gate-form-password-4";
+  await refused(change, { currentPassword: password, newPassword: newer }, cookie);
+  const bad = await post(change, { currentPassword: "not-the-password", newPassword: newer }, { cookie });
+  check(bad.res.status === 200 && bad.text.includes("Current password is incorrect."), `a wrong current password -> ${bad.res.status} without its message`);
+  check((await h.authPost("/api/auth/sign-in/email", { email: member, password }, base)).ok, "a refused change (cross-origin or wrong password) changed the password");
+  const changed = await post(change, { currentPassword: password, newPassword: newer }, { cookie });
+  check(changed.res.status === 200 && changed.text.includes("Password updated.") && (await sessionUser(changed.cookie)) === member, `change-password -> ${changed.res.status}, no confirmation, or no new session cookie`);
+  check((await h.authPost("/api/auth/sign-in/email", { email: member, password: newer }, base)).ok, "the changed password does not sign in");
+  cookie = changed.cookie;
+  if (config.accountDeletion) {
+    const del = await formOf("/settings", "deleteAccount", ["password"], cookie);
+    await refused(del, { password: newer }, cookie);
+    const no = await post(del, { password: "not-the-password" }, { cookie });
+    check(no.res.status === 200 && no.text.includes("Incorrect password.") && h.hasUser(member), `a wrong deletion password -> ${no.res.status}, no message, or the account is gone`);
+    const gone = await post(del, { password: newer }, { cookie });
+    check(gone.res.status === 200 && gone.text.includes("Account deleted") && !h.hasUser(member) && !(await sessionUser(cookie)), `delete account -> ${gone.res.status}, no confirmation, or the account or session remains`);
+  }
+  console.log(`gate: forms: change password${config.accountDeletion ? " and delete account" : ""} post to their actions with JavaScript off; a wrong password shows its message and changes nothing; cross-origin 403`);
+
+  // ---- marketing: subscribe, confirm, unsubscribe ----
+  if (!config.marketing) return;
+  const consent = (email: string) => h.withDb("consent", (d) => d.query("SELECT c.list, c.state FROM consent c JOIN subscriber s ON s.id = c.subscriber_id WHERE s.email = ? ORDER BY c.list").all(email) as { list: string; state: string }[], { readonly: true });
+  const reader = `form-sub-${ts}@example.com`;
+  const subscribe = await formOf("/subscribe", "subscribe", ["email"]);
+  await refused(subscribe, { email: reader, "cf-turnstile-response": DUMMY_TOKEN });
+  const noCheck = await post(subscribe, { email: reader });
+  check(noCheck.res.status === 200 && noCheck.text.includes("The verification check failed.") && !consent(reader).length, "a subscribe with no Turnstile token was not refused on the page");
+  const joined = await post(subscribe, { email: reader, "cf-turnstile-response": DUMMY_TOKEN });
+  check(joined.res.status === 200 && joined.text.includes("Check your inbox to confirm"), `subscribe -> ${joined.res.status} without the answer`);
+  const [link] = await h.waitMails("Confirm your subscription", reader, 1, base, "/confirm");
+  check(link && consent(reader)[0]?.state === "pending", "subscribe mailed no confirmation, or the row is not pending");
+  const confirmPath = link!.pathname + link!.search;
+  const token = link!.searchParams.get("token")!;
+  const confirm = await formOf(confirmPath, "confirm", ["token"]);
+  check(!confirm.includes(token), "the confirm form's action carries the token");
+  await refused(confirm, { token });
+  check(consent(reader)[0]?.state === "pending", "a cross-origin Confirm press confirmed");
+  const pressed = await post(confirm, { token });
+  check(pressed.res.status === 200 && pressed.text.includes("You are subscribed to") && consent(reader)[0]?.state === "confirmed", `the Confirm press -> ${pressed.res.status}, or it did not confirm`);
+
+  const leaver = `form-leave-${ts}@example.com`;
+  const leaveToken = seedSubscriber(h, leaver, "confirmed", ["newsletter", "second"]);
+  const unsubPath = `/unsubscribe?token=${leaveToken}&list=newsletter`;
+  const leave = await formOf(unsubPath, "leave", ["token", "list", "scope"]);
+  check(!leave.includes(leaveToken), "the unsubscribe form's action carries the token");
+  await refused(leave, { token: leaveToken, list: "newsletter", scope: "list" });
+  check(consent(leaver).every((c) => c.state === "confirmed"), "a cross-origin unsubscribe changed a row");
+  const left = await post(leave, { token: leaveToken, list: "newsletter", scope: "list" });
+  check(left.res.status === 200 && left.text.includes("You are unsubscribed from Newsletter") && consent(leaver).map((c) => `${c.list}:${c.state}`).join() === "newsletter:unsubscribed,second:confirmed", `unsubscribe from this list -> ${left.res.status}, ${JSON.stringify(consent(leaver))}`);
+  const ask = /<form method="post" action="([^"]+\?again)"/.exec(left.text)?.[1];
+  check(ask, "the unsubscribed page has no Subscribe again form");
+  await refused(ask!, { token: leaveToken, list: "newsletter", scope: "list" });
+  const back = await post(ask!, { token: leaveToken, list: "newsletter", scope: "list" });
+  check(back.res.status === 200 && back.text.includes("Check your inbox to confirm"), `subscribe again -> ${back.res.status} without the answer`);
+  check((await h.waitMails("Confirm your subscription", leaver, 1, base, "/confirm")).length === 1 && consent(leaver)[0]?.state === "pending", `subscribe again mailed no confirmation, or confirmed by itself (${JSON.stringify(consent(leaver))})`);
+  console.log("gate: forms: subscribe, confirm, unsubscribe and subscribe again post to their actions with JavaScript off; tokens stay out of the action URLs; a missing Turnstile token is refused on the page; cross-origin 403 changes nothing");
+}

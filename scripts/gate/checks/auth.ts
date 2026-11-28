@@ -298,7 +298,7 @@ ${config.admin ? `it("with --admin, only the admin helper user gets /admin", asy
         if (bad.pathname !== "/reset-password" || bad.searchParams.get("error") !== "INVALID_TOKEN") throw new Error(`bad reset token landed on ${bad}`);
         const resetToken = await h.resetToken(link, "reset", base);
         const reset = await fetch(`${base}/reset-password`).then((r) => r.text());
-        if (!reset.includes("Loading…") || !reset.includes('name="referrer"')) throw new Error("/reset-password lacks the loading state or no-referrer meta");
+        if (!reset.includes("This reset link has expired or was already used.") || !reset.includes('name="referrer"')) throw new Error("/reset-password with no token lacks the expired state or the no-referrer meta");
         const before = cookieOf(await post("/api/auth/sign-in/email", { email, password: next }));
         if ((await sessionOf(before))?.user?.email !== email) throw new Error("pre-reset session did not start");
         const after = "gate-password-789";

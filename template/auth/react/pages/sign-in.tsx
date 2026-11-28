@@ -7,6 +7,7 @@ export default function SignIn() {
     <main>
       <h1>Sign in</h1>
       <form
+        method="post"
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);
