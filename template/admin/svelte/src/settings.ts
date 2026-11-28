@@ -28,7 +28,9 @@ const decl = (key: SettingKey): SettingDecl => SETTINGS[key];
 export async function setting<K extends SettingKey>(key: K): Promise<ValueOf<K>> {
   const { db, eq, setting: table } = await store();
   const row = (await db.select().from(table).where(eq(table.key, key)).limit(1))[0];
-  return resolveSetting(decl(key), row?.value).value as ValueOf<K>;
+  const { value } = resolveSetting(decl(key), row?.value);
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the declaration for K fixes the value's type; TypeScript cannot relate the two
+  return value as ValueOf<K>;
 }
 
 // Admin only (404 for anyone else). `set` and `reset` are bound to the admin who called this: each writes the change and its audit entry in one db.batch, so a change
@@ -39,11 +41,14 @@ export function adminSettings(c: Ctx) {
     async list() {
       const { db, setting: table } = await store();
       const stored = new Map((await db.select().from(table)).map((r) => [r.key, r.value]));
-      return (Object.keys(SETTINGS) as SettingKey[]).map((key) => {
+      const rows = [];
+      for (const key of Object.keys(SETTINGS)) {
+        if (!declared(key)) continue;
         const d = decl(key);
         const { value, invalid } = resolveSetting(d, stored.get(key));
-        return { key, decl: d, value, invalid, hasRow: stored.has(key) };
-      });
+        rows.push({ key, decl: d, value, invalid, hasRow: stored.has(key) });
+      }
+      return rows;
     },
     async set(key: string, raw: unknown): Promise<Result> {
       if (!declared(key)) return refuse(400, "That setting is not declared in src/app/settings.ts.");
@@ -75,7 +80,12 @@ export function adminSettings(c: Ctx) {
       // Each value is named by its column, so a reordered auditRow or audit_entry can't shift a value into the wrong column.
       const cols = Object.fromEntries(Object.entries(audit).map(([k, v]) => [k, sql`${v instanceof Date ? v.getTime() : v}`.as(k)]));
       const [inserted] = await db.batch([
-        db.insert(auditEntry).select((qb) => qb.select(cols as never).from(table).where(here) as never),
+        db.insert(auditEntry).select((qb) => {
+          // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- drizzle's insert-select typing cannot see that the named columns match audit_entry
+          const named = cols as never;
+          const rows = qb.select(named).from(table).where(here);
+          return rows as never;
+        }),
         db.delete(table).where(here),
       ]);
       const changes = (inserted as { meta?: { changes?: number } }).meta?.changes;

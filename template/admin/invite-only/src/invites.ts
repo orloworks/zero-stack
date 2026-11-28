@@ -18,6 +18,9 @@ const RESEND_MS = 60_000;
 const GONE = "That invite is already gone.";
 export const EXISTING_ACCOUNTS = "Existing accounts are not affected. Ban the user to block them.";
 
+// The message of an error and of its cause, for matching a database constraint name.
+const errorText = (e: unknown) => (e instanceof Error ? `${e.message} ${e.cause instanceof Error ? e.cause.message : ""}` : "");
+
 type Actor = { id: string; email: string };
 type Result<T = object> = ({ ok: true } & T) | { ok: false; status: 400 | 404 | 409 | 429; message: string };
 
@@ -29,12 +32,13 @@ type Store = Awaited<ReturnType<typeof store>>;
 // An audit row that is written only while the invite still exists, placed before the batch's own delete or update: a request that lost a race to another one
 // finds no invite, so it writes nothing (one entry per change that happened, never one per request).
 const auditWhileInvite = ({ db, sql, eq, invite, auditEntry }: Store, id: string, row: ReturnType<typeof auditRow>) =>
-  db.insert(auditEntry).select((qb) =>
-    qb
-      .select(Object.fromEntries(Object.entries(row).map(([k, v]) => [k, sql`${v instanceof Date ? v.getTime() : v}`.as(k)])) as never)
-      .from(invite)
-      .where(eq(invite.id, id)) as never,
-  );
+  db.insert(auditEntry).select((qb) => {
+    const cols = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, sql`${v instanceof Date ? v.getTime() : v}`.as(k)]));
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- drizzle's insert-select typing cannot see that the named columns match audit_entry
+    const named = cols as never;
+    const rows = qb.select(named).from(invite).where(eq(invite.id, id));
+    return rows as never;
+  });
 
 // The secret's entries, lower case, for the read-only list on the Invites page.
 export const secretEntries = (list: unknown): string[] => [
@@ -84,7 +88,7 @@ export async function addInvite(actor: Actor, kind: InviteKind, raw: string): Pr
     ]);
   } catch (e) {
     // A concurrent add of the same entry won (UNIQUE(entry)); the batch rolled back, so nothing is audited twice.
-    if (/UNIQUE/i.test(`${(e as Error)?.message} ${((e as Error)?.cause as Error | undefined)?.message}`)) return { ok: false, status: 409, message: `${entry} is already invited.` };
+    if (/UNIQUE/i.test(errorText(e))) return { ok: false, status: 409, message: `${entry} is already invited.` };
     throw e;
   }
   return { ok: true, entry, message: kind === "domain" ? INVITED_DOMAIN(entry) : INVITED_EMAIL(entry) };

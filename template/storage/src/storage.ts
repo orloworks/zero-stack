@@ -8,8 +8,7 @@ export const userPrefix = (userId: string) => `users/${userId}/`;
 
 // The object key for one file name, or null if the name could leave the user's prefix (empty, dot segments, separators, control characters).
 export function userKey(userId: string, name: string): string | null {
-  // eslint-disable-next-line no-control-regex
-  if (!name || name === "." || name === ".." || name.length > 200 || /[/\\\u0000-\u001f]/.test(name)) return null;
+  if (!name || name === "." || name === ".." || name.length > 200 || /[/\\]/.test(name) || name.split("").some((c) => c < " ")) return null;
   return userPrefix(userId) + name;
 }
 

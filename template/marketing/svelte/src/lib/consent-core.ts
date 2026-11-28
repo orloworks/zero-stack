@@ -6,6 +6,9 @@
 
 export type ConsentState = "pending" | "confirmed" | "unsubscribed";
 
+// A stored state text as a state; anything else (no row, or text nobody here wrote) is null, which reads as no row.
+export const consentState = (v: string | undefined): ConsentState | null => (v === "pending" || v === "confirmed" || v === "unsubscribed" ? v : null);
+
 // One mailing list, as declared in src/app/lists.ts.
 export type ListDecl = { name: string; label: string; description: string };
 

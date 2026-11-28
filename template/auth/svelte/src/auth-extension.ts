@@ -32,6 +32,12 @@ const note = (taken: Map<string, string>, owner: string, endpoints: Endpoints | 
     for (const [f, d] of Object.entries(m?.fields ?? {})) for (const n of columns(f, d)) taken.set(`field ${model}.${n}`, owner);
   }
 };
+// Better Auth's context and options are typed for what they declare; the guards below compare more than that, so they read these by name.
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- read by name, and only ever compared through picture()
+type Bag = Record<string, unknown>;
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion, quality/no-chained-type-assertions -- an object is read by key, nothing is written
+const bag = <T extends object>(v: T) => v as unknown as Bag;
+
 // A comparable picture of a value, nested: an init gets the live context, so a change inside it (rate limiting off, an origin added, email verification
 // off) would otherwise pass. Functions are told apart by identity. Never printed: it can hold the secret.
 function picture(v: unknown, ids = new Map<unknown, number>(), depth = 0): string {
@@ -39,36 +45,39 @@ function picture(v: unknown, ids = new Map<unknown, number>(), depth = 0): strin
   if (v === null || typeof v !== "object" || depth > 6) return `${typeof v}:${typeof v === "object" && v ? "" : String(v)}`; // String(v) throws on a null-prototype object past the depth limit
   if (v instanceof Map) return `map${picture([...v], ids, depth + 1)}`; // the secret can be a key map
   if (Array.isArray(v)) return `[${v.map((x) => picture(x, ids, depth + 1)).join()}]`;
-  return `{${Object.keys(v).sort().map((k) => `${k}=${picture((v as Record<string, unknown>)[k], ids, depth + 1)}`).join()}}`;
+  return `{${Object.keys(v).sort().map((k) => `${k}=${picture(bag(v)[k], ids, depth + 1)}`).join()}}`;
 }
 const columns = (key: string, d: { fieldName?: unknown } | undefined) => (typeof d?.fieldName === "string" && d.fieldName !== key ? [key, d.fieldName] : [key]);
 const CORE = new Map<string, string>();
-note(CORE, "Better Auth", getEndpoints(Promise.resolve({} as never), {} as never).api as Endpoints, getAuthTables({}) as Schema);
+// oxlint-disable-next-line typescript/no-unsafe-type-assertion -- only the endpoint table is read; getEndpoints never touches the context or options
+const coreApi = getEndpoints(Promise.resolve({} as never), {} as never).api;
+note(CORE, "Better Auth", coreApi as Endpoints, getAuthTables({}) as Schema);
 
 // An origin the router can match exactly: no wildcard, no path, no trailing slash, a scheme.
 function origin(o: unknown, where: string): string {
-  let ok = false;
   let meant = "";
   try {
     const exact = typeof o === "string" && !/[*?]/.test(o) ? new URL(o).origin : "";
-    ok = exact === o;
-    if (!ok && /^https?:\/\//.test(exact)) meant = `; did you mean "${exact}"?`;
-  } catch {}
-  return ok
-    ? (o as string)
-    : fail(`${where} has the trusted origin ${typeof o === "string" ? JSON.stringify(o) : String(typeof o)}, which is not a plain origin like "https://app.example" (lowercase host, no default port, wildcard, path or trailing slash)${meant}`);
+    if (typeof o === "string" && exact === o) return o;
+    if (/^https?:\/\//.test(exact)) meant = `; did you mean "${exact}"?`;
+  } catch {
+    // not a URL at all: refused below
+  }
+  return fail(`${where} has the trusted origin ${typeof o === "string" ? JSON.stringify(o) : String(typeof o)}, which is not a plain origin like "https://app.example" (lowercase host, no default port, wildcard, path or trailing slash)${meant}`);
 }
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((o) => typeof o === "string");
 const origins = (list: unknown, where: string): string[] => (Array.isArray(list) ? list.map((o) => origin(o, where)) : fail(`${where} gives trustedOrigins as ${typeof list}, not a list of origins`));
 
 export function extendAuth<Z extends BetterAuthPlugin[], A extends BetterAuthPlugin[]>(zero: Z, ext: AuthExtension<A>, defaultOrigins?: unknown) {
   if (!ext || typeof ext !== "object") fail("it must return { plugins, trustedOrigins }");
   const unknown = Reflect.ownKeys(ext).filter((k) => k !== "plugins" && k !== "trustedOrigins");
   if (unknown.length) fail(`it returns the key ${named(unknown)}; only "plugins" and "trustedOrigins" are allowed`);
-  const { plugins = [] as unknown as A, trustedOrigins = [] } = ext;
+  const { plugins: given, trustedOrigins = [] } = ext; // each read once
+  const plugins: BetterAuthPlugin[] = given === undefined ? [] : given;
   if (!Array.isArray(plugins)) fail('"plugins" must be a list of plugins');
   const appOrigins = origins(trustedOrigins, "the extension");
   // Void's defaults: absent is allowed, anything but a list of strings is not (the app's origins are added to them, never in place of them).
-  if (defaultOrigins !== undefined && !(Array.isArray(defaultOrigins) && defaultOrigins.every((o) => typeof o === "string"))) fail("Void's default trustedOrigins is not a list of strings");
+  if (defaultOrigins !== undefined && !isStrings(defaultOrigins)) fail("Void's default trustedOrigins is not a list of strings");
 
   const taken = new Map(CORE);
   for (const z of zero) note(taken, `the plugin "${z.id}"`, z.endpoints as Endpoints | undefined, z.schema as Schema | undefined);
@@ -101,7 +110,8 @@ export function extendAuth<Z extends BetterAuthPlugin[], A extends BetterAuthPlu
     // A rule keeps working on the plugin's own paths and never matches a path Better Auth or zero-stack owns (plugin rules beat the default rules there).
     if (p.rateLimit && !Array.isArray(p.rateLimit)) fail(`${name} gives rateLimit as ${typeof p.rateLimit}, not a list of rules`);
     if (p.rateLimit) {
-      const owned = [...taken.keys()].filter((k) => k.startsWith("path ")).map((k) => new RegExp(`^${k.slice(5).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:/g, "[^/]+")}$`));
+      const owned: RegExp[] = [];
+      for (const k of taken.keys()) if (k.startsWith("path ")) owned.push(new RegExp(`^${k.slice(5).replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:/g, "[^/]+")}$`));
       p.rateLimit = p.rateLimit.map((r) => ({ ...r, pathMatcher: (path: string) => !owned.some((re) => re.test(route(path))) && r.pathMatcher(path) }));
     }
     const init = p.init;
@@ -109,8 +119,8 @@ export function extendAuth<Z extends BetterAuthPlugin[], A extends BetterAuthPlu
       p.init = async (ctx) => {
         const ids = new Map<unknown, number>();
         const guarded = () => {
-          const c = ctx as unknown as Record<string, unknown>;
-          const o = (ctx.options ?? {}) as Record<string, unknown>;
+          const c = bag(ctx);
+          const o = bag(ctx.options ?? {});
           return picture([c.rateLimit, c.trustedOrigins, c.secret, c.secretConfig, c.skipOriginCheck, c.skipCSRFCheck, c.sessionConfig, c.oauthConfig, c.trustedProviders, c.authCookies, o.rateLimit, o.trustedOrigins, o.emailAndPassword, o.emailVerification, o.advanced, o.session, o.user, o.account, o.databaseHooks, o.hooks, o.plugins], ids);
         };
         const before = { password: ctx.password, adapter: ctx.adapter, keys: Object.keys(ctx.options ?? {}).sort().join(), guarded: guarded() };
@@ -129,10 +139,15 @@ export function extendAuth<Z extends BetterAuthPlugin[], A extends BetterAuthPlu
         const listed = options.trustedOrigins;
         const trusted = listed === undefined ? undefined : origins(listed, `${name} (init)`);
         // A fresh object with only the two allowed options (cast: Better Auth's generic hook types do not unify with the plugin type here).
+        // oxlint's fix for no-unnecessary-type-assertion would drop this cast, and tsc then rejects the return: it stays (a never cast is also an unsafe assertion).
+        /* oxlint-disable typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion */
         return { options: { ...(hooks && { databaseHooks: hooks }), ...(trusted && { trustedOrigins: trusted }) } } as never;
+        /* oxlint-enable typescript/no-unnecessary-type-assertion, typescript/no-unsafe-type-assertion */
       };
     return p;
   });
   // Typed as Z and A (not the wrapped copies) so the app's `auth` types keep every plugin's endpoints.
-  return { plugins: [...zero, ...checked] as [...Z, ...A], trustedOrigins: [...((defaultOrigins as string[] | undefined) ?? []), ...appOrigins] };
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the wrapped copies are the app's plugins, so the tuple of Z and A is what they are
+  const all = [...zero, ...checked] as [...Z, ...A];
+  return { plugins: all, trustedOrigins: [...(isStrings(defaultOrigins) ? defaultOrigins : []), ...appOrigins] };
 }

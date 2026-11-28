@@ -41,7 +41,7 @@ export async function progressFor(users: Person[]): Promise<Map<string, Progress
   const { db, inArray, onboardingStep } = await store();
   const rows = await db.select().from(onboardingStep).where(inArray(onboardingStep.userId, users.map((u) => u.id)));
   const byUser = new Map<string, Map<string, Date>>();
-  for (const r of rows) byUser.set(r.userId, (byUser.get(r.userId) ?? new Map()).set(r.step, r.reachedAt));
+  for (const r of rows) byUser.set(r.userId, (byUser.get(r.userId) ?? new Map<string, Date>()).set(r.step, r.reachedAt));
   for (const u of users) out.set(u.id, buildProgress(u, byUser.get(u.id) ?? new Map()));
   return out;
 }

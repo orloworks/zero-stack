@@ -6,7 +6,7 @@ export async function verifyTurnstile(token: string, secret: string, doFetch: ty
   if (!token || token.length > 2048 || !secret) return false;
   try {
     const res = await doFetch(SITEVERIFY, { method: "POST", body: new URLSearchParams({ secret, response: token }) });
-    return res.ok && ((await res.json()) as { success?: unknown }).success === true;
+    return res.ok && (await res.json<{ success?: unknown }>()).success === true;
   } catch {
     return false;
   }

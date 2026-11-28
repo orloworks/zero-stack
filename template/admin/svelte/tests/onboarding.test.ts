@@ -50,7 +50,7 @@ it.skipIf(STEPS.length === 0)("markStep stores a declared step once: the second 
   await markStep("u1", STEPS[0] as never);
   const first = (await db.select().from(onboardingStep))[0];
   expect(first).toMatchObject({ userId: "u1", step: STEPS[0] });
-  await new Promise((r) => setTimeout(r, 5));
+  await new Promise((r) => { setTimeout(r, 5); });
   await markStep("u1", STEPS[0] as never); // onConflictDoNothing: no error, no second row, the first time stands
   const rows = await db.select().from(onboardingStep);
   expect(rows).toHaveLength(1);

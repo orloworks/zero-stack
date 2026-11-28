@@ -23,7 +23,10 @@ async function instance(ADMIN_EMAILS: string, db = store()) {
   return { auth, db };
 }
 const cookie = (h: Headers) => new Headers({ cookie: h.getSetCookie().map((c) => c.split(";")[0]).join("; ") });
-const refusal = (p: Promise<unknown>) => p.then(() => "accepted", (e) => JSON.stringify({ status: e.status, body: e.body }));
+const refusal = (p: Promise<unknown>) => p.then(() => "accepted", (e: unknown) => {
+    const { status, body } = e as { status?: unknown; body?: unknown };
+    return JSON.stringify({ status, body });
+  });
 const mailed = (to: string) => mails.filter((m) => m.to === to).map((m) => m.subject);
 const resetToken = (to: string) => new URL(mails.filter((m) => m.to === to && m.subject === "Set your password").at(-1)!.url).pathname.split("/").pop()!;
 // What a wrong password gets, from a user who is not on the list.

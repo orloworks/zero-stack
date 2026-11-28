@@ -34,7 +34,10 @@
         return;
       }
       if (res.error.code === "INVALID_TOKEN") view = "invalid";
-      else (error = res.error.message || "Couldn't update the password."), (invalid = true);
+      else {
+        error = res.error.message || "Couldn't update the password.";
+        invalid = true;
+      }
     } catch {
       error = "Something went wrong. Check your connection and try again.";
     }

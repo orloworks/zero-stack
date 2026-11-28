@@ -33,13 +33,15 @@ export type GuardOptions = {
 };
 
 type Pending = Pick<AuditInput, "actor" | "verb" | "target" | "detail" | "oldValue" | "newValue">;
-const AUDITED: Partial<Record<string, Verb>> = {
-  "/admin/ban-user": "ban",
-  "/admin/unban-user": "unban",
-  "/admin/revoke-user-session": "revoke-session",
-  "/admin/revoke-user-sessions": "revoke-sessions",
-  "/admin/remove-user": "delete-user",
-};
+const AUDITED = new Map<string, Verb>([
+  ["/admin/ban-user", "ban"],
+  ["/admin/unban-user", "unban"],
+  ["/admin/revoke-user-session", "revoke-session"],
+  ["/admin/revoke-user-sessions", "revoke-sessions"],
+  ["/admin/remove-user", "delete-user"],
+]);
+// The fields of the request body this guard reads; each is checked before use.
+type Body = { userId?: unknown; sessionToken?: unknown; banReason?: unknown; banExpiresIn?: unknown };
 
 const notFound = () => new APIError("NOT_FOUND", { message: "Not Found" });
 
@@ -57,16 +59,17 @@ export function adminGuard(opts: GuardOptions) {
             if (!(ALLOWED as readonly string[]).includes(path)) throw notFound();
             const user = (await getSessionFromCtx(ctx, { disableCookieCache: true }))?.user;
             if (!user) throw notFound();
-            const role = (user as { role?: string | null }).role;
+            const role: unknown = "role" in user ? user.role : undefined;
             const admin = opts.isAdmin(user);
             // The one writer of role (O3): it follows ADMIN_EMAILS in both directions.
             if (admin !== (role === "admin")) await ctx.context.internalAdapter.updateUser(user.id, { role: admin ? "admin" : "user" });
             if (!admin) throw notFound();
 
-            const verb = AUDITED[path];
+            const verb = AUDITED.get(path);
             if (!verb) return;
             const actor = { id: user.id, email: user.email };
-            const body = (ctx.body ?? {}) as { userId?: unknown; sessionToken?: unknown; banReason?: unknown; banExpiresIn?: unknown };
+            const raw: unknown = ctx.body;
+            const body: Body = typeof raw === "object" && raw !== null ? raw : {};
             if (path === "/admin/revoke-user-session") {
               const found = typeof body.sessionToken === "string" ? await ctx.context.internalAdapter.findSession(body.sessionToken) : null;
               if (found) pending.set(ctx.context, { actor, verb, target: { id: found.user.id, email: found.user.email } });
@@ -77,7 +80,7 @@ export function adminGuard(opts: GuardOptions) {
               throw new APIError("BAD_REQUEST", { code: "INVALID_USER_ID", message: "userId must be a string" });
             }
             // D12: a ban has no expiry, so the audited state is always banned or active.
-            if (verb === "ban" && typeof body === "object" && body !== null && "banExpiresIn" in body) throw new APIError("BAD_REQUEST", { code: "BAN_EXPIRY_NOT_SUPPORTED", message: "A ban has no expiry" });
+            if (verb === "ban" && "banExpiresIn" in body) throw new APIError("BAD_REQUEST", { code: "BAN_EXPIRY_NOT_SUPPORTED", message: "A ban has no expiry" });
             const userId = typeof body.userId === "string" ? body.userId : null;
             const target = userId ? await ctx.context.internalAdapter.findUserById(userId) : null;
             if (!target) return; // the plugin answers 404 or 400
@@ -99,16 +102,14 @@ export function adminGuard(opts: GuardOptions) {
             }
             // Every successful ban and unban writes one entry, even a repeat: the old value is the effective state now (an expired ban is lifted).
             // shortcut: read here, written in the after-hook, so concurrent changes to one user can log out of order; make it atomic if an app needs a strict history.
-            const t = target as { banned?: boolean | null; banExpires?: Date | number | null };
-            const was = t.banned && (!t.banExpires || new Date(t.banExpires).getTime() > Date.now()) ? "banned" : "active";
+            const expires = "banExpires" in target && (typeof target.banExpires === "number" || target.banExpires instanceof Date) ? target.banExpires : null;
+            const was = "banned" in target && target.banned && (!expires || new Date(expires).getTime() > Date.now()) ? "banned" : "active";
             const reason = typeof body.banReason === "string" && body.banReason.trim() ? body.banReason.trim() : null;
-            pending.set(ctx.context, {
-              actor,
-              verb,
-              target: { id: target.id, email: target.email },
-              ...(verb === "ban" ? { detail: reason, oldValue: was, newValue: "banned" } : {}),
-              ...(verb === "unban" ? { oldValue: was, newValue: "active" } : {}),
-            });
+            const about = { actor, verb, target: { id: target.id, email: target.email } };
+            pending.set(
+              ctx.context,
+              verb === "ban" ? { ...about, detail: reason, oldValue: was, newValue: "banned" } : verb === "unban" ? { ...about, oldValue: was, newValue: "active" } : about,
+            );
           }),
         },
       ],
@@ -122,7 +123,7 @@ export function adminGuard(opts: GuardOptions) {
             // A sign-in that read the user before the ban can insert its session after the plugin's own deletion; sweep again so none outlives the ban.
             // A failed sweep is logged, not thrown: the ban stands and its audit entry below must still be written.
             if (p.verb === "ban" && p.target?.id)
-              await ctx.context.internalAdapter.deleteUserSessions(p.target.id).catch((e) => console.error("session re-sweep after a ban failed", e));
+              await ctx.context.internalAdapter.deleteUserSessions(p.target.id).catch((error: unknown) => console.error("session re-sweep after a ban failed", error));
             try {
               await opts.audit(p);
             } catch (e) {

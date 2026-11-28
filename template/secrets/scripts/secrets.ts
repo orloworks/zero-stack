@@ -27,7 +27,7 @@ const FORMAT =
   "(no # ' \" ` \\ or $, no leading or trailing space), or wrapped in one pair of \" or ' with no quote, \\ or $ inside. " +
   "A lone carriage return inside a value is refused too.";
 // `empty` lists lines whose value is empty or quoted whitespace (`K=`, `K=""`, `K=' '`; Infisical trims): fine for pull, refused by push (Infisical's `--file` rejects them).
-const read = (text: string): { names: string[]; bad: string[]; empty: string[] } => {
+const read = (text: string) => {
   const names: string[] = [];
   const bad: string[] = [];
   const empty: string[] = [];
@@ -132,12 +132,12 @@ function pull(): void {
   }
 }
 
-const commands: Record<string, () => void> = { pull, push };
-const cmd = commands[process.argv[2] ?? ""];
+const arg = process.argv[2];
+const cmd = arg === "pull" ? pull : arg === "push" ? push : undefined;
 try {
-  if (!cmd) throw new Refuse(`Usage: bun --no-env-file scripts/secrets.ts <${Object.keys(commands).join("|")}>`);
+  if (!cmd) throw new Refuse("Usage: bun --no-env-file scripts/secrets.ts <pull|push>");
   cmd();
 } catch (e) {
-  console.error(e instanceof Refuse ? e.message : `secrets: ${(e as Error).message}`);
+  console.error(e instanceof Refuse ? e.message : `secrets: ${e instanceof Error ? e.message : String(e)}`);
   process.exit(1);
 }

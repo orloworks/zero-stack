@@ -20,7 +20,7 @@ const access = await import("../src/access");
 const { adminSwitches, decide, features, requireFeature } = access;
 
 const c = () => ({ req: { raw: new Request("http://localhost/") } }) as never;
-const status = async (p: Promise<unknown>) => ((await p.then(() => ({ status: 200 }), (e) => e)) as { status: number }).status;
+const status = async (p: Promise<unknown>) => ((await p.then(() => ({ status: 200 }), (e: unknown) => e)) as { status: number }).status;
 
 it("exports exactly the access interface", () => {
   expect(Object.keys(access).sort()).toEqual(["FEATURES", "adminSwitches", "decide", "features", "requireFeature"]);

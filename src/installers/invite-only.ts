@@ -34,8 +34,8 @@ export function installInviteOnly(dir: string): void {
     s = replaceAnchor(s, PASSWORD_FIELD, "", PAGE);
     s = replaceAnchor(
       s,
-      '      if (res.error) (error = res.error.message ?? "Sign up failed"), (invalid = true);\n      else {\n        location.href = "/";\n        return;\n      }\n',
-      '      if (res.error && res.error.code !== "SIGNUP_INVITE_ONLY") (error = res.error.message ?? "Sign up failed"), (invalid = true);\n      else sent = true;\n',
+      '      if (res.error) {\n        error = res.error.message ?? "Sign up failed";\n        invalid = true;\n      } else {\n        location.href = "/";\n        return;\n      }\n',
+      '      if (res.error && res.error.code !== "SIGNUP_INVITE_ONLY") {\n        error = res.error.message ?? "Sign up failed";\n        invalid = true;\n      } else sent = true;\n',
       PAGE,
     );
     return signUpNotice(s);
@@ -43,8 +43,8 @@ export function installInviteOnly(dir: string): void {
   editFile(dir, SIGN_IN, (s) =>
     replaceAnchor(
       s,
-      '      if (res.error) (error = res.error.message ?? "Sign in failed"), (invalid = true);\n',
-      `      if (res.error)\n        (error = res.error.code === "EMAIL_NOT_VERIFIED" || res.error.code === "INVALID_EMAIL_OR_PASSWORD" ? "${SIGN_IN_MESSAGE}" : (res.error.message ?? "Sign in failed")), (invalid = true);\n`,
+      '      if (res.error) {\n        error = res.error.message ?? "Sign in failed";\n        invalid = true;\n      }',
+      `      if (res.error) {\n        error = res.error.code === "EMAIL_NOT_VERIFIED" || res.error.code === "INVALID_EMAIL_OR_PASSWORD" ? "${SIGN_IN_MESSAGE}" : (res.error.message ?? "Sign in failed");\n        invalid = true;\n      }`,
       SIGN_IN,
     ),
   );

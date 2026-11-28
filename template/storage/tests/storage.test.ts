@@ -8,7 +8,7 @@ it("userKey keeps names under the user's prefix and rejects anything that could 
 
 // A bucket of keys that lists two per page; the cursor is the last key seen, like R2's, so deleting while paging is safe.
 const fake = (keys: string[], failDelete = false) => {
-  const deleted: string[][] = [];
+  const deleted: Array<Array<string>> = [];
   const bucket: Bucket = {
     async list({ prefix, cursor }) {
       const all = keys.filter((k) => k.startsWith(prefix) && (!cursor || k > cursor)).sort();

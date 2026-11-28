@@ -5,6 +5,7 @@ import { writeAgentFiles } from "./agent-files";
 import type { Config } from "./flags";
 import { installAdmin } from "./installers/admin";
 import { installAuth } from "./installers/auth";
+import { installLint } from "./installers/lint";
 import { installMarketing } from "./installers/marketing";
 import { installPayments } from "./installers/payments";
 import { ignoreLine } from "./installers/shared";
@@ -93,6 +94,7 @@ export async function scaffold(config: Config, targetDir: string, exec: Run = ru
     if (!existsSync(join(targetDir, "package.json")))
       throw new Error(`create-void did not produce ${join(targetDir, "package.json")}; it works in ${join(dirname(targetDir), config.name)}, the target directory is ${targetDir}.`);
     // Installers edit deps; the single `bun install` below picks them up.
+    installLint(targetDir);
     if (config.tailwind) installTailwind(targetDir);
     if (config.zodRpc) installZodRpc(targetDir);
     if (config.shadcn) installShadcn(targetDir);

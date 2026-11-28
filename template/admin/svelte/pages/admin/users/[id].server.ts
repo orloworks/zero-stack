@@ -15,7 +15,10 @@ export const loader = defineHandler(async (c) => {
   const sessions = await listSessions(user.id); // the page gets ids, never tokens (CSO-1)
   const currentSession = getSession()?.session.id;
   const back = new URLSearchParams();
-  for (const k of ["q", "page"]) if (c.req.query(k)) back.set(k, c.req.query(k)!);
+  for (const k of ["q", "page"]) {
+    const v = c.req.query(k);
+    if (v) back.set(k, v);
+  }
   const admin = isAdmin(env.ADMIN_EMAILS, user);
   // An unverified user whose address is no longer invited can't finish signing up (D5): the status line says so.
   const notInvited = !user.emailVerified && (await inviteState(user.email)) === "not-invited";

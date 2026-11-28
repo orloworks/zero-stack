@@ -16,8 +16,10 @@
     invalid = false;
     try {
       const res = await auth.signUp.email({ name, email, password });
-      if (res.error) (error = res.error.message ?? "Sign up failed"), (invalid = true);
-      else {
+      if (res.error) {
+        error = res.error.message ?? "Sign up failed";
+        invalid = true;
+      } else {
         location.href = "/";
         return;
       }

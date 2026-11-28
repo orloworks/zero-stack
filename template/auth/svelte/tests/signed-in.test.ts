@@ -15,7 +15,7 @@ it.skipIf(!url)("signedIn() gives a verified user the running app accepts", asyn
   const { headers, user } = await signedIn();
   const res = await fetch(`${url}/api/auth/get-session`, { headers });
   expect(res.status).toBe(200);
-  const session = (await res.json()) as { user: { id: string; emailVerified: boolean } };
+  const session = await res.json<{ user: { id: string; emailVerified: boolean } }>();
   expect(session.user).toMatchObject({ id: user.id, emailVerified: true });
 }, SLOW);
 

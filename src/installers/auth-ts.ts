@@ -48,7 +48,8 @@ ${before.join("\n")}
 
 const DELETE_PASSWORD_HOOK = `  hooks: {
     before: createAuthMiddleware(async (ctx) => {
-      if (ctx.path === "/delete-user" && !(typeof ctx.body?.password === "string" && ctx.body.password.length > 0)) {
+      const body: unknown = ctx.body;
+      if (ctx.path === "/delete-user" && !(typeof body === "object" && body !== null && "password" in body && typeof body.password === "string" && body.password.length > 0)) {
         throw new APIError("BAD_REQUEST", { message: "Password required" });
       }
     }),
@@ -116,8 +117,12 @@ function databaseHooks(parts: DatabaseHookParts): string[] {
 // - reset-password: a valid token proves the inbox, so the reset marks an unproven user verified once Better Auth accepted the new password (after-hook); it also ends every
 //   session (revokeSessionsOnPasswordReset). With --invite-only an unverified user the list no longer holds is refused with Better Auth's invalid-token error.
 const setPasswordPlugin = (id: string, listed: (email: string) => string, inviteOnly: boolean) => `(() => {
+  // The helpers stay beside the hooks that use them: the plugin reads as one unit.
+  /* oxlint-disable unicorn/consistent-function-scoping */
+  // ctx.body, ctx.query and a parsed token are typed any; this reads one as the few fields used here, each still unknown until checked.
+  const fieldsOf = (v: unknown): { email?: unknown; token?: unknown; updateTo?: unknown } => (typeof v === "object" && v !== null ? v : {});
   // The user a valid set-password token belongs to, from the before-hook to the after-hook of the same request (both see one context object).
-  const proven = new WeakMap(); // context -> user id
+  const proven = new WeakMap<object, string>(); // context -> user id
   const unproven = async (user: { email: string; emailVerified: boolean } | null | undefined) => !!user && !user.emailVerified && ${listed("user.email")};
   const mailSetPassword = async (context: AuthContext, user: { id: string; email: string }) => {
     const unexpired = await context.adapter.findOne({
@@ -139,29 +144,32 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
           await send(user.email, "Set your password", \`\${context.baseURL}/reset-password/\${token}?callbackURL=%2Freset-password\`);
         } catch (e) {
           // A link nobody got would block the next one for an hour (the unexpired-row check above); keep the send error if the delete fails too.
-          await context.internalAdapter.deleteVerificationByIdentifier(identifier).catch((d) => console.error("could not delete the unsent set-password link:", d instanceof Error ? d.name : "unknown error"));
+          await context.internalAdapter.deleteVerificationByIdentifier(identifier).catch((error_: unknown) => console.error("could not delete the unsent set-password link:", error_ instanceof Error ? error_.name : "unknown error"));
           throw e;
         }
       })(),
     );
   };
   const byEmail = async (context: AuthContext, email: unknown) => (typeof email === "string" ? (await context.internalAdapter.findUserByEmail(email.toLowerCase()))?.user : undefined);
+  /* oxlint-enable unicorn/consistent-function-scoping */
   return {
       id: "${id}",
       hooks: {
         before: [
           {
             matcher: (ctx) => ctx.path === "/sign-up/email",
-            handler: createAuthMiddleware(async (ctx) => {${inviteOnly ? "" : `
-              if (!(typeof ctx.body?.email === "string" && ${listed("ctx.body.email")})) return;`}
-              return { context: { body: { ...ctx.body, password: crypto.randomUUID() + crypto.randomUUID() } } };
+            handler: createAuthMiddleware(async (ctx) => {
+              const body = fieldsOf(ctx.body);${inviteOnly ? "" : `
+              if (!(typeof body.email === "string" && ${listed("body.email")})) return;`}
+              return { context: { body: { ...body, password: crypto.randomUUID() + crypto.randomUUID() } } };
             }),
           },
           {
             matcher: (ctx) => ctx.path === "/sign-in/email",
             handler: createAuthMiddleware(async (ctx) => {
               // A password nobody knows: Better Auth runs its origin check and refuses with its own wrong-password error and timing.
-              if (await unproven(await byEmail(ctx.context, ctx.body?.email))) return { context: { body: { ...ctx.body, password: crypto.randomUUID() + crypto.randomUUID() } } };
+              const body = fieldsOf(ctx.body);
+              if (await unproven(await byEmail(ctx.context, body.email))) return { context: { body: { ...body, password: crypto.randomUUID() + crypto.randomUUID() } } };
             }),
           },
           {
@@ -175,19 +183,19 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
           {
             matcher: (ctx) => ctx.path === "/verify-email",
             handler: createAuthMiddleware(async (ctx) => {
-              let claims; // read, not trusted: a forged token can only make its own request fail
+              let claims: ReturnType<typeof fieldsOf>; // read, not trusted: a forged token can only make its own request fail
               try {
-                claims = JSON.parse(atob(String(ctx.query?.token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+                claims = fieldsOf(JSON.parse(atob(String(fieldsOf(ctx.query).token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))));
               } catch {
                 return; // not a token Better Auth would accept either
               }
-              for (const email of [claims?.email, claims?.updateTo]) if (typeof email === "string" && ${listed("email")}) return { context: { query: { ...ctx.query, token: "listed" } } };
+              for (const email of [claims.email, claims.updateTo]) if (typeof email === "string" && ${listed("email")}) return { context: { query: { ...fieldsOf(ctx.query), token: "listed" } } };
             }),
           },
           {
             matcher: (ctx) => ctx.path === "/reset-password",
             handler: createAuthMiddleware(async (ctx) => {
-              const token = ctx.body?.token || ctx.query?.token;
+              const token = fieldsOf(ctx.body).token || fieldsOf(ctx.query).token;
               const found = typeof token === "string" && (await ctx.context.internalAdapter.findVerificationValue(\`reset-password:\${token}\`));
               if (!found || found.expiresAt <= new Date()) return;
               const user = await ctx.context.internalAdapter.findUserById(found.value);
@@ -211,16 +219,16 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
             handler: createAuthMiddleware(async (ctx) => {
               const returned = ctx.context.returned;
               if (isAPIError(returned) && !(ctx.path === "/sign-in/email" && returned.body?.code === "INVALID_EMAIL_OR_PASSWORD")) return;
-              const user = await byEmail(ctx.context, ctx.body?.email);
+              const user = await byEmail(ctx.context, fieldsOf(ctx.body).email);
               if (!user || !(await unproven(user))) return;
-              const token = (returned as { token?: unknown } | undefined)?.token;
+              const token = fieldsOf(returned).token;
               if (typeof token === "string") {
                 // Sign-up signed the unproven user in: take the cookie off the response first, then end the session.
                 ctx.context.responseHeaders?.delete("set-cookie");
                 await ctx.context.internalAdapter.deleteSession(token);
               }
               await mailSetPassword(ctx.context, user);
-              if (typeof token === "string") return ctx.json({ ...(returned as object), token: null });
+              if (typeof token === "string") return ctx.json({ ...fieldsOf(returned), token: null });
             }),
           },
         ],
