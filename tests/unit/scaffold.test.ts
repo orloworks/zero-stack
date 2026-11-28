@@ -93,7 +93,7 @@ test("shadcn's @ alias is a file path, so a folder name with a space still resol
   mkdirSync(join(dir, "pages"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: {}, devDependencies: {} }));
   writeFileSync(join(dir, "tsconfig.json"), tsconfig());
-  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite";\nexport default defineConfig({\n});\n');
+  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite-plus";\nexport default defineConfig({\n});\n');
   writeFileSync(join(dir, "pages/style.css"), "");
   writeFileSync(join(dir, "pages/index.tsx"), 'import "./style.css";\n<h1>Welcome to Void</h1>\n');
   installShadcn(dir);
@@ -108,7 +108,7 @@ test("shadcn fails hard when vite.config.ts has no defineConfig import to anchor
   mkdirSync(join(dir, "pages"));
   writeFileSync(join(dir, "package.json"), JSON.stringify({ dependencies: {}, devDependencies: {} }));
   writeFileSync(join(dir, "tsconfig.json"), tsconfig());
-  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite-plus";\nexport default defineConfig({\n});\n');
+  writeFileSync(join(dir, "vite.config.ts"), 'import { defineConfig } from "vite";\nexport default defineConfig({\n});\n');
   expect(() => installShadcn(dir)).toThrow(/vite\.config\.ts/);
 });
 
