@@ -42,6 +42,32 @@ _Avoid_: feature flag
 A value that the app declares with a type and a default, and that an admin can change while the app runs. It is never a secret.
 _Avoid_: config, option, env var
 
+## Setup
+
+**Guided init**:
+Making a new app in one sitting: choosing its flags, scaffolding it, taking the owner through every human-only setup step, checking what's left, and ending with the agent handoff.
+_Avoid_: wizard (that's one part of it), onboarding (that's for an app's users), bootstrap
+
+**Setup step**:
+One thing that must happen before an app runs in production, such as a sign-in, a secret or a dashboard setting. Each one says who can do it (an agent, an agent driving the owner's browser, or only the human) and how to check that it's done.
+_Avoid_: task, todo, onboarding step (that's an app user's milestone)
+
+**Setup guide**:
+The ordered list of setup steps for the flags an app was made with, written into the app for the owner and for agents.
+_Avoid_: runbook, checklist, README
+
+**Setup wizard**:
+What walks the owner through the human-only setup steps one at a time and stores what they type without showing it. It can be run again, and it skips steps that are done.
+_Avoid_: setup script, installer
+
+**Agent handoff**:
+The end of guided init: the app is scaffolded, the human-only steps are done, and a coding agent takes over the remaining setup steps and the build.
+_Avoid_: kickoff, prompt
+
+**Shared secret**:
+A value entered once and reused by every app the owner makes, such as a sandbox key. It exists only when the owner uses a secrets manager; without one, each app asks for its own values.
+_Avoid_: global secret, saved token
+
 ## Upgrades
 
 **Upgrade**:
