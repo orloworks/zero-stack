@@ -7,7 +7,7 @@ export const ZOD = "4.6.7"; // Void's own dev pin; zod is an optional peer of vo
 export const ADMIN_TEST_DEV_DEPS = { "better-sqlite3": "^13.2.0", "drizzle-orm": "^0.45.4" };
 // --payments: Better Auth's Stripe plugin and the stripe SDK (inside the plugin's peer range). better-auth is pinned to the version void's
 // own range (^1.7.27) resolves, which the plugin peers (^1.7.28), so exactly one copy installs; the gate asserts it. Bump all three together.
-export const PAYMENTS_DEPS = { "@better-auth/stripe": "1.7.28", "better-auth": "1.7.28", stripe: "23.2.0" };
+export const PAYMENTS_DEPS = { "@better-auth/stripe": "1.7.29", "better-auth": "1.7.29", stripe: "23.2.0" };
 export const CLASS_VARIANCE_AUTHORITY = "0.7.1";
 export const CLSX = "2.1.1";
 export const TAILWIND_MERGE = "3.7.0";
