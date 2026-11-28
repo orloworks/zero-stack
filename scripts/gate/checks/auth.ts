@@ -14,7 +14,7 @@ export type InviteUsers = { kept: string; pending: string; pendingLink: URL | un
 export function writeAuthFixtures(app: string): void {
   writeFileSync(join(app, "src/app/auth.ts"), `import { APIError, createAuthMiddleware } from "better-auth/api";
 
-export default function authExtension(_env: Record<string, unknown>) {
+export default function authExtension(_env: unknown) {
   return {
     plugins: [
       {
@@ -25,7 +25,8 @@ export default function authExtension(_env: Record<string, unknown>) {
             {
               matcher: (ctx: { path?: string }) => ctx.path === "/sign-up/email",
               handler: createAuthMiddleware(async (ctx) => {
-                if (ctx.body?.name === "gate-app-hook") throw new APIError("BAD_REQUEST", { code: "GATE_APP_HOOK", message: "Refused by the app hook." });
+                const body: unknown = ctx.body;
+                if (typeof body === "object" && body !== null && "name" in body && body.name === "gate-app-hook") throw new APIError("BAD_REQUEST", { code: "GATE_APP_HOOK", message: "Refused by the app hook." });
               }),
             },
           ],
