@@ -1,4 +1,4 @@
-## Cloudflare routing (Void 1.11.0)
+## Cloudflare routing (Void 1.12.2)
 
 Rules, in order:
 
@@ -7,7 +7,7 @@ Rules, in order:
 3. Brownfield `@cloudflare/vite-plugin` apps: use Void's `migrate-vite-cloudflare-to-void` skill.
 4. Never create wrangler files. Void migrates a root `wrangler.jsonc` into `void.config.ts` itself. Extra bindings go under `cloudflare:` in `void.config.ts`.
 
-Table checked against the `void@1.11.0` package docs (the `CREATE_VOID` pin; this repo has no `void` install, so read them with `npm pack void@<pin>`). Void docs links are https://void.cloud/<path>; the same pages ship in `node_modules/void/docs/` (a `.md` file per path). Status `unverified: read docs first` means not confirmed against the package docs: read the linked docs before using it. Read this table before saying Void does or doesn't cover something.
+Table checked against the `void@1.12.2` package docs (re-checked 2026-11-28 against the pages that changed from 1.11.0: queues, email sending, database, domains, type safety; no row changed) (the `CREATE_VOID` pin; this repo has no `void` install, so read them with `npm pack void@<pin>`). Void docs links are https://void.cloud/<path>; the same pages ship in `node_modules/void/docs/` (a `.md` file per path). Status `unverified: read docs first` means not confirmed against the package docs: read the linked docs before using it. Read this table before saying Void does or doesn't cover something.
 
 Inferred bindings (`DB`, `KV`, `STORAGE`, `AI`, `QUEUE_*`, Durable Objects) are detected from imports and provisioned by `void deploy` (reference/resource-inference). Any other Cloudflare binding is a pass-through: declare it under `cloudflare:` in `void.config.ts` (any Wrangler field is passed through, typed on `c.env` after `void prepare`), and you create the resource yourself.
 

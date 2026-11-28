@@ -44,6 +44,10 @@ v0.1.x. On svelte it also generates an Account page (`/settings`, change passwor
 `auth.ts` composed from the add-ons you pick; each add-on documents itself in the generated
 `AGENTS.md`.
 
+Apps use Void's own pages and routes. Meta-frameworks (SvelteKit, Nuxt, Astro, TanStack Start,
+React Router) are not supported: in that mode the framework owns routing, and Void does not yet run
+its managed auth there (Void docs, `integrations/frameworks/overview.md`), which every add-on builds on.
+
 ## What gets generated
 
 A `create-void` app (vite-plus toolchain, sqlite starter, git) plus your chosen installers,
