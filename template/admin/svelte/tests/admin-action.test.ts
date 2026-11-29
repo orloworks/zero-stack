@@ -1,35 +1,31 @@
 import { expect, it } from "vite-plus/test";
-import { type ActionState, runAction } from "../src/lib/admin-action";
+import { type Now, run, stateFor, stateOf } from "../src/lib/admin-action";
 
-const run = async (call: () => Promise<unknown>) => {
-  const seen: ActionState[] = [];
-  const last = await runAction((s) => seen.push(s), call);
-  return { seen: seen.map((s) => s.status), last };
-};
-
-it("goes pending, then done, for a Better Auth result with no error", async () => {
-  expect(await run(async () => ({ data: {}, error: null }))).toMatchObject({ seen: ["pending", "done"], last: { status: "done" } });
+it("an action's result maps to done, done-unaudited (the change stands but was not recorded) or an error with its message", () => {
+  expect(stateOf({ ok: true })).toEqual({ status: "done" });
+  expect(stateOf({ ok: false, code: "AUDIT_WRITE_FAILED", message: "x" })).toEqual({ status: "done-unaudited" });
+  expect(stateOf({ ok: false, code: "YOU_CANNOT_BAN_YOURSELF", message: "You cannot ban yourself" })).toEqual({ status: "error", message: "You cannot ban yourself" });
+  expect(stateOf({ ok: false, message: "" }, "Couldn't ban.")).toEqual({ status: "error", message: "Couldn't ban." });
+  expect(stateOf({ ok: false })).toEqual({ status: "error", message: "Something went wrong." });
 });
 
-it("maps AUDIT_WRITE_FAILED to done-unaudited: the change stands but was not recorded", async () => {
-  const r = await run(async () => ({ data: null, error: { code: "AUDIT_WRITE_FAILED", message: "x", status: 500 } }));
-  expect(r).toMatchObject({ seen: ["pending", "done-unaudited"], last: { status: "done-unaudited" } });
+const form = (post: () => Promise<void>, error: unknown = null) => ({ data: { a: "" }, error, post });
+
+it("a form shows pending while it runs, then its action's outcome, and only for its own key", async () => {
+  const now: Now = { busy: "", failed: "" };
+  let seen = "";
+  const f = form(async () => void (seen = stateFor("x", now, null).status));
+  await run(now, "x", f, { a: "1" });
+  expect([seen, f.data.a, now]).toEqual(["pending", "1", { busy: "", failed: "" }]);
+  const outcome = { key: "x", state: { status: "done" as const } };
+  expect(stateFor("x", now, outcome)).toEqual({ status: "done" });
+  expect(stateFor("y", now, outcome)).toEqual({ status: "idle" });
 });
 
-it("maps the same code from a fetch Response, and any other failure to an error with its message", async () => {
-  const audit = new Response(JSON.stringify({ code: "AUDIT_WRITE_FAILED" }), { status: 500 });
-  expect((await run(async () => audit)).last.status).toBe("done-unaudited");
-  const other = await run(async () => ({ error: { code: "YOU_CANNOT_BAN_YOURSELF", message: "You cannot ban yourself" } }));
-  expect(other.last).toEqual({ status: "error", message: "You cannot ban yourself" });
-  expect((await run(async () => new Response("{}", { status: 400 }))).last).toEqual({ status: "error", message: "Something went wrong." });
-  expect((await run(async () => new Response(null, { status: 204 }))).last.status).toBe("done");
-  // a failed response whose JSON body is null is still a failure, never "done"
-  expect((await run(async () => new Response("null", { status: 500 }))).last).toEqual({ status: "error", message: "Something went wrong." });
-});
-
-it("a thrown call (offline) is an error with the connection message, and the fallback applies when the server gave none", async () => {
-  expect((await run(() => Promise.reject(new Error("offline")))).last).toEqual({ status: "error", message: "Something went wrong. Check your connection and try again." });
-  const seen: ActionState[] = [];
-  await runAction((s) => seen.push(s), async () => ({ error: {} }), "Couldn't ban.");
-  expect(seen.at(-1)).toEqual({ status: "error", message: "Couldn't ban." });
+it("a request that throws (offline) or fails (form.error) is the connection error", async () => {
+  for (const f of [form(() => Promise.reject(new Error("offline"))), form(async () => {}, new Error("500"))]) {
+    const now: Now = { busy: "", failed: "" };
+    await run(now, "x", f, { a: "" });
+    expect(stateFor("x", now, { key: "x", state: { status: "done" } })).toEqual({ status: "error", message: "Something went wrong. Check your connection and try again." });
+  }
 });

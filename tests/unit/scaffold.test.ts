@@ -533,25 +533,39 @@ const storageApp = (config: Record<string, unknown>) => {
 };
 
 // #144: a form with no method submits as a GET before the page has loaded its script, so its fields (passwords included) land in the URL. Every form on the
-// auth, Account and marketing pages is a plain POST to a named action of its own page (Void's <Form> renders no method, so it is not used).
-test("every svelte auth, Account and marketing form posts to a named action of its own page", async () => {
+// auth, Account, marketing, admin and invite pages is a plain POST to a named action of its own page (Void's <Form> renders no method, so it is not used),
+// and so is every button's formaction. The only GET forms are the admin searches, whose query is meant for the URL.
+test("every svelte auth, Account, marketing, admin and invite form posts to a named action of its own page", async () => {
   for (const flags of [{ inviteOnly: true }, { inviteOnly: false }]) {
     const { dir, run } = adminApp({ accountDeletion: true, turnstile: true, marketing: true, storage: true, payments: true, ...flags });
     await run();
-    const pages = readdirSync(join(dir, "pages"), { recursive: true }).map(String).filter((f) => f.endsWith(".svelte") && !f.startsWith("admin"));
+    const pages = readdirSync(join(dir, "pages"), { recursive: true }).map(String).filter((f) => f.endsWith(".svelte"));
     let forms = 0;
     for (const f of pages) {
       const src = readFileSync(join(dir, "pages", f), "utf8");
+      const page = f.replace(/\.svelte$/, "");
+      const server = existsSync(join(dir, "pages", `${page}.server.ts`)) ? readFileSync(join(dir, "pages", `${page}.server.ts`), "utf8") : "";
       expect([f, src.includes("<Form")]).toEqual([f, false]);
+      // The target of a form's action or a button's formaction: "/path?name", or {`/admin/users/${user.id}?name`} on the [id] page.
+      const own = (what: string, target: string) => {
+        const m = /^(?:"\/([^"?]+)\?(\w+)"|\{`\/([^`?]+)\?(\w+)`\})/.exec(target);
+        expect([f, what, !!m]).toEqual([f, what, true]);
+        const [path, name] = m![1] ? [m![1], m![2]!] : [m![3]!.replace("${user.id}", "[id]"), m![4]!];
+        expect([f, path]).toEqual([f, page.replace(/\/index$/, "")]);
+        expect([f, name, server.includes(`\n  ${name}: defineHandler(`)]).toEqual([f, name, true]);
+      };
       for (const [tag] of src.matchAll(/<form\b[^>]*>/g)) {
+        if (/^<form method="get" action="\/admin(\/audit)?" role="search">$/.test(tag)) continue;
         forms++;
-        const action = /^<form method="post" action="\/([^"?]+)\?(\w+)"/.exec(tag);
-        expect([f, tag, !!action]).toEqual([f, tag, true]);
-        expect([f, action![1]]).toEqual([f, f.replace(/\.svelte$/, "")]);
-        expect([f, action![2], readFileSync(join(dir, "pages", f.replace(/\.svelte$/, ".server.ts")), "utf8").includes(`\n  ${action![2]}: defineHandler(`)]).toEqual([f, action![2], true]);
+        const m = /^<form method="post" action=(\S+)/.exec(tag);
+        expect([f, tag, !!m]).toEqual([f, tag, true]);
+        own(tag, m![1]!);
       }
+      for (const [, target] of src.matchAll(/\bformaction=(\S+)/g)) own(`formaction=${target}`, target!);
     }
-    expect(forms).toBe(10); // sign-in, sign-up, change password, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again
+    // sign-in, sign-up, change password, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again; features, settings; on user detail
+    // unban, send link, revoke a session, revoke all, override, ban, delete; with invites, add and a row's revoke (its Send invite is a formaction)
+    expect(forms).toBe(flags.inviteOnly ? 21 : 19);
   }
   for (const fw of ["react", "vue", "solid"]) // frozen at v0.1: method="post" only, as a security fix
     for (const f of readdirSync(join(import.meta.dir, "../../template/auth", fw, "pages")))
@@ -659,7 +673,7 @@ test("svelte --admin ships the module, guard, schema, pages and tests, edits the
   await run();
   const read = (f: string) => readFileSync(join(dir, f), "utf8");
   for (const f of [
-    "src/admin.ts", "src/admin-guard.ts", "src/lib/admin-action.ts", "src/lib/admin-client.ts", "src/lib/admin-display.ts", "src/signup-allowlist.ts", "db/schema/admin.ts", "middleware/10.admin.ts",
+    "src/admin.ts", "src/admin-guard.ts", "src/lib/admin-action.ts", "src/lib/admin-display.ts", "src/signup-allowlist.ts", "db/schema/admin.ts", "middleware/10.admin.ts",
     "routes/admin/users.ts", "routes/api/admin/users/[id]/send-link.ts", "routes/api/admin/users/[id]/sessions/[sessionId]/revoke.ts", "pages/admin/layout.svelte", "pages/admin/admin.css", "pages/admin/index.svelte", "pages/admin/index.server.ts",
     "pages/admin/users/[id].svelte", "pages/admin/users/[id].server.ts", "pages/admin/audit.svelte", "pages/admin/audit.server.ts",
     "src/access.ts", "routes/api/example-feature.ts", "routes/api/admin/features/[feature].ts", "routes/api/admin/users/[id]/features/[feature].ts", "pages/admin/features.svelte", "pages/admin/features.server.ts",

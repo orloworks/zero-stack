@@ -1,4 +1,4 @@
-// Module 3b (#144): the svelte auth, Account and marketing forms with JavaScript off. Each form is read from its page's HTML (its action and field names), then
+// Module 3b (#144): the svelte auth, Account, admin, invite and marketing forms with JavaScript off. Each form is read from its page's HTML (its action and field names), then
 // posted as a browser would without a script: form-encoded, with an Origin header. The answer must carry no submitted field in its URL or redirect, the change must
 // happen (or the page must show the expected error), and the same POST from another origin must be refused with 403 and change nothing.
 import { cookieOf } from "../harness";
@@ -18,10 +18,11 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     check(r.status === 200, `GET ${path} -> ${r.status}`);
     return r.text();
   };
-  // The form on `path` whose action is `?name`, as its page renders it: the action URL, and every field name the post below uses must be one of the page's own.
+  // The form on `path` whose action (or a submit button's formaction) is `?name`, as its page renders it: the action URL, and every field name the post below
+  // uses must be one of the page's own.
   const formOf = async (path: string, name: string, fields: string[], cookie?: string) => {
     const page = await html(path, cookie);
-    const action = [...page.matchAll(/<form method="post" action="([^"]+)"/g)].map((m) => m[1]!).find((a) => a.endsWith(`?${name}`));
+    const action = [...page.matchAll(/(?:<form method="post" action|formaction)="([^"]+)"/g)].map((m) => m[1]!).find((a) => a.endsWith(`?${name}`));
     check(action, `${path} has no <form method="post"> for its ${name} action`);
     for (const f of fields) check(page.includes(`name="${f}"`), `${path} has no field named ${f}`);
     return action!;
@@ -123,6 +124,71 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     check(gone.res.status === 200 && gone.text.includes("Account deleted") && !h.hasUser(member) && !(await sessionUser(cookie)), `delete account -> ${gone.res.status}, no confirmation, or the account or session remains`);
   }
   console.log(`gate: forms: change password${config.accountDeletion ? " and delete account" : ""} post to their actions with JavaScript off; a wrong password shows its message and changes nothing; cross-origin 403`);
+
+  // ---- admin and invites: every action on the admin pages ----
+  if (config.admin) {
+    const rows = (table: string, sql: string, ...args: string[]) => JSON.stringify(h.withDb(table, (d) => d.query(sql).all(...args), { readonly: true }));
+    const audits = (verb: string) => Number(JSON.parse(rows("audit_entry", "SELECT COUNT(*) AS n FROM audit_entry WHERE verb = ?", verb))[0].n);
+    // The scaffold's ADMIN_EMAILS is @example.com; the other two are outside it (invited first in an invite-only app).
+    const boss = await h.makeUser(`form-admin-${ts}@example.com`, { password: GATE_PW, base, requireSignIn: true });
+    const [plain, victim] = [`form-plain-${ts}@forms.test`, `form-victim-${ts}@forms.test`];
+    if (config.inviteOnly)
+      for (const a of [plain, victim]) check((await h.request("/api/admin/invites", { base, body: { kind: "email", value: a }, cookie: boss })).status === 200, `inviting ${a}`);
+    const plainCookie = await h.makeUser(plain, { password: GATE_PW, base, requireSignIn: true });
+    await h.makeUser(victim, { password: GATE_PW, base, requireSignIn: true });
+    const victimId = h.idOf(victim);
+    // A non-admin's post is a 404 and a cross-origin one is refused, both changing nothing; the admin's lands (`state` changes, or `landed` holds) with one
+    // audit entry. Void ignores the session cookie on a cross-origin POST, so the admin middleware answers its 404 before the action's own 403 can.
+    const adminAction = async (path: string, name: string, fields: Record<string, string>, verb: string, state: () => string, landed?: (r: Awaited<ReturnType<typeof post>>) => boolean) => {
+      const action = await formOf(path, name, Object.keys(fields), boss);
+      const before = state(), n = audits(verb);
+      const no = await post(action, fields, { cookie: plainCookie });
+      check(no.res.status === 404, `a non-admin POST to ${action} -> ${no.res.status}, expected 404`);
+      const evil = await post(action, fields, { cookie: boss, origin: FOREIGN });
+      check([403, 404].includes(evil.res.status) && !evil.cookie, `a cross-origin POST to ${action} -> ${evil.res.status}, expected 403 or 404`);
+      check(state() === before && audits(verb) === n, `a refused POST to ${action} changed something`);
+      const ok = await post(action, fields, { cookie: boss });
+      check([200, 303].includes(ok.res.status) && audits(verb) === n + 1 && (landed ? landed(ok) : state() !== before), `${action} -> ${ok.res.status}, ${audits(verb) - n} audit entries, or no change`);
+      return ok;
+    };
+    const saved = (r: { text: string }) => r.text.includes("Saved. Applies on the user&#39;s next page load.") || r.text.includes("Saved. Applies on the user's next page load.");
+    const F = "example-feature";
+    const globalState = () => rows("feature_switch", "SELECT state FROM feature_switch WHERE feature = ?", F);
+    check(saved(await adminAction("/admin/features", "save", { feature: F, state: "kill" }, "set-feature", globalState)), "the Features page did not say Saved");
+    await post("/admin/features?save", { feature: F, state: "off" }, { cookie: boss }); // back to the default, for the checks after this one
+    const textSetting = () => rows("setting", "SELECT value FROM setting WHERE key = ?", "example-text");
+    check(saved(await adminAction("/admin/settings", "save", { key: "example-text", value: `gate-form-${ts}` }, "set-setting", textSetting)), "the Settings page did not say Saved");
+    await adminAction("/admin/settings", "reset", { key: "example-text" }, "reset-setting", textSetting);
+
+    const user = `/admin/users/${victimId}`;
+    const sessions = () => rows("session", "SELECT id FROM session WHERE userId = ? ORDER BY id", victimId);
+    await adminAction(user, "override", { feature: F, state: "on" }, "set-override", () => rows("feature_override", "SELECT state FROM feature_override WHERE user_id = ?", victimId));
+    await adminAction(user, "sendLink", {}, "send-link", () => "", (r) => r.text.includes(`link requested for ${victim}`));
+    await h.authPost("/api/auth/sign-in/email", { email: victim, password: GATE_PW }, base); // a second session, so one is left for Revoke all
+    const [first] = JSON.parse(sessions()) as { id: string }[];
+    await adminAction(user, "revokeSession", { sessionId: first!.id }, "revoke-session", sessions);
+    await adminAction(user, "revokeSessions", {}, "revoke-sessions", sessions, () => sessions() === "[]");
+    const banned = () => rows("user", "SELECT banned FROM user WHERE id = ?", victimId);
+    await adminAction(user, "ban", { reason: "gate form" }, "ban", banned);
+    await adminAction(user, "unban", {}, "unban", banned);
+    await adminAction(user, "remove", {}, "delete-user", () => String(h.hasUser(victim)), (r) => r.res.status === 303 && !!r.res.headers.get("location")?.startsWith("/admin?deleted=") && !h.hasUser(victim));
+
+    if (config.inviteOnly) {
+      const invitee = `form-invitee-${ts}@forms.test`;
+      const invite = () => rows("invite", "SELECT id FROM invite WHERE entry = ?", invitee);
+      await adminAction("/admin/invites", "add", { kind: "email", value: invitee }, "invite", invite);
+      const id = (JSON.parse(invite()) as { id: string }[])[0]!.id;
+      await adminAction("/admin/invites", "send", { id }, "send-invite", () => "", (r) => r.text.includes(`Invite email requested for ${invitee}`));
+      await adminAction("/admin/invites", "revoke", { id }, "revoke-invite", invite);
+      // The admin checks start from an empty Invites page; revoking leaves the two accounts as they are.
+      for (const a of [plain, victim]) {
+        const [row] = JSON.parse(rows("invite", "SELECT id FROM invite WHERE entry = ?", a)) as { id: string }[];
+        check(row && (await post("/admin/invites?revoke", { id: row.id }, { cookie: boss })).res.status === 200, `revoking the invite for ${a}`);
+      }
+      check(rows("invite", "SELECT id FROM invite") === "[]", "invites are left after the forms check");
+    }
+    console.log(`gate: forms: every admin action${config.inviteOnly ? " and invite action" : ""} posts to its page with JavaScript off and lands with one audit entry; a non-admin gets 404 and a cross-origin post is refused (403, or the admin middleware's 404), both changing nothing`);
+  }
 
   // ---- marketing: subscribe, confirm, unsubscribe ----
   if (!config.marketing) return;

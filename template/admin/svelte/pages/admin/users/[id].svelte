@@ -1,81 +1,63 @@
 <script lang="ts">
-  import { useRouter } from "@void/svelte";
-  import { auth } from "void/client";
-  import { adminAuth } from "../../../src/lib/admin-client";
-  import { type ActionState, runAction, UNAUDITED_WARNING } from "../../../src/lib/admin-action";
+  import { useForm } from "@void/svelte";
+  import { type ActionState, type Now, run, stateFor, UNAUDITED_WARNING } from "../../../src/lib/admin-action";
   import { SAVED } from "../../../src/lib/admin-display";
   import type { Props } from "./[id].server";
 
-  let { user, isMe, isAdmin, kind, status, sessions, onboarding, features, back }: Props = $props();
-  const router = useRouter();
+  let { user, isMe, isAdmin, kind, status, sessions, outcome, onboarding, features, back }: Props = $props();
 
-  const idle: ActionState = { status: "idle" };
-  let unban = $state<ActionState>(idle);
-  let link = $state<ActionState>(idle);
-  let sessionsOne = $state<ActionState>(idle);
-  let sessionsAll = $state<ActionState>(idle);
-  let ban = $state<ActionState>(idle);
-  let del = $state<ActionState>(idle);
+  // Every form posts to a named action of this page: through useForm once the page has loaded, as a plain POST before that or without JavaScript.
+  // svelte-ignore state_referenced_locally
+  const params = { id: user.id };
+  const o = { params, throwOnError: false };
+  const forms = {
+    unban: useForm("/admin/users/[id]?unban", {}, o),
+    link: useForm("/admin/users/[id]?sendLink", {}, o),
+    session: useForm("/admin/users/[id]?revokeSession", { sessionId: "" }, o),
+    sessions: useForm("/admin/users/[id]?revokeSessions", {}, o),
+    ban: useForm("/admin/users/[id]?ban", { reason: "" }, o),
+    delete: useForm("/admin/users/[id]?remove", {}, o),
+    override: useForm("/admin/users/[id]?override", { feature: "", state: "" }, o),
+  };
+  const now = $state<Now>({ busy: "", failed: "" });
+  const shown = (key: string): ActionState => stateFor(key, now, outcome);
+  const unban = $derived(shown("unban"));
+  const link = $derived(shown("link"));
+  const sessionsOne = $derived(shown("session"));
+  const sessionsAll = $derived(shown("sessions"));
+  const ban = $derived(shown("ban"));
+  const del = $derived(shown("delete"));
+  const revokedCount = $derived(outcome?.key === "sessions" ? (outcome.count ?? 0) : 0);
   let revoking = $state("");
-  let revokedCount = $state(0);
   let reason = $state("");
   let typed = $state("");
 
   // svelte-ignore state_referenced_locally
   let choice = $state<Record<string, string>>(Object.fromEntries(features.map((f) => [f.name, f.override])));
-  let overrides = $state<Record<string, ActionState>>({});
-  const overridePending = (name: string) => overrides[name]?.status === "pending";
-  const overrideSaved = (name: string) => overrides[name]?.status === "done" || overrides[name]?.status === "done-unaudited";
+  const overridePending = (name: string) => shown(`override:${name}`).status === "pending";
+  const overrideSaved = (name: string) => ["done", "done-unaudited"].includes(shown(`override:${name}`).status);
   const overrideFailure = (name: string) => {
-    const r = overrides[name];
-    return r?.status === "error" ? r.message : "";
+    const r = shown(`override:${name}`);
+    return r.status === "error" ? r.message : "";
   };
-  async function saveOverride(e: SubmitEvent, name: string) {
-    e.preventDefault();
-    const out = await runAction(
-      (s) => { overrides[name] = s; },
-      () => fetch(`/api/admin/users/${user.id}/features/${encodeURIComponent(name)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ state: choice[name] }) }),
-      "Couldn't save the override.",
-    );
-    if (out.status !== "error") refresh();
-  }
 
   const pending = (s: ActionState) => s.status === "pending";
-  const refresh = () => router.refresh();
   const others = $derived(sessions.filter((s) => !s.current));
   const day = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ") + " UTC";
 
-  async function doUnban() {
-    if ((await runAction((s) => (unban = s), () => adminAuth.admin.unbanUser({ userId: user.id }))).status !== "error") refresh();
-  }
-  async function doBan(e: SubmitEvent) {
+  // Sends one of the forms above, as `key` (the key its action answers under).
+  function go<T extends object>(e: SubmitEvent, key: string, form: { data: T; error: unknown; post(): Promise<void> }, data: T) {
     e.preventDefault();
-    if ((await runAction((s) => (ban = s), () => adminAuth.admin.banUser({ userId: user.id, ...(reason.trim() && { banReason: reason.trim() }) }))).status !== "error") {
-      reason = "";
-      refresh();
-    }
+    return run(now, key, form, data);
   }
-  async function sendLink() {
-    await runAction((s) => (link = s), () => fetch(`/api/admin/users/${user.id}/send-link`, { method: "POST" }), "Couldn't request the link.");
-  }
-  async function revokeOne(id: string) {
+  async function revokeOne(e: SubmitEvent, id: string) {
     revoking = id;
-    const out = await runAction((s) => (sessionsOne = s), () => fetch(`/api/admin/users/${user.id}/sessions/${id}/revoke`, { method: "POST" }), "Couldn't revoke the session.");
+    await go(e, "session", forms.session, { sessionId: id });
     revoking = "";
-    if (out.status !== "error") refresh();
   }
-  async function revokeAll() {
-    const n = isMe ? others.length : sessions.length;
-    // Revoking your own sessions through the admin call would end this one too, so "other sessions" is the account call.
-    const out = await runAction((s) => (sessionsAll = s), () => (isMe ? auth.revokeOtherSessions() : adminAuth.admin.revokeUserSessions({ userId: user.id })));
-    revokedCount = n;
-    if (out.status !== "error") refresh();
-  }
-  async function doDelete(e: SubmitEvent) {
-    e.preventDefault();
-    const out = await runAction((s) => (del = s), () => adminAuth.admin.removeUser({ userId: user.id }), "Couldn't delete the user.");
-    if (out.status !== "error") location.href = `/admin?deleted=${encodeURIComponent(user.email)}${out.status === "done-unaudited" ? "&unaudited=1" : ""}`;
-  }
+  $effect(() => {
+    if (outcome?.key === "ban" && outcome.state.status !== "error") reason = "";
+  });
 </script>
 
 <p><a href={back}>Back to users</a></p>
@@ -86,9 +68,13 @@
 <section aria-labelledby="fix-title">
   <h2 id="fix-title">{user.banned ? "Blocked" : kind === "set-password" ? "Set password" : "Password"}</h2>
   {#if user.banned}
-    <button type="button" onclick={doUnban} disabled={pending(unban)}>{pending(unban) ? "Unbanning…" : "Unban"}</button>
+    <form method="post" action={`/admin/users/${user.id}?unban`} onsubmit={(e) => go(e, "unban", forms.unban, {})}>
+      <button type="submit" disabled={pending(unban)}>{pending(unban) ? "Unbanning…" : "Unban"}</button>
+    </form>
   {:else}
-    <button type="button" onclick={sendLink} disabled={pending(link)}>{pending(link) ? "Sending…" : kind === "set-password" ? "Send set-password link" : "Send reset link"}</button>
+    <form method="post" action={`/admin/users/${user.id}?sendLink`} onsubmit={(e) => go(e, "link", forms.link, {})}>
+      <button type="submit" disabled={pending(link)}>{pending(link) ? "Sending…" : kind === "set-password" ? "Send set-password link" : "Send reset link"}</button>
+    </form>
   {/if}
   {#if unban.status === "done" || unban.status === "done-unaudited"}<p role="status">Unbanned {user.email}. They can sign in again.</p>{/if}
   {#if unban.status === "done-unaudited"}<p role="alert">{UNAUDITED_WARNING}</p>{/if}
@@ -123,9 +109,12 @@
               {#if s.current}
                 This device
               {:else}
-                <button type="button" aria-label={`Revoke session on ${s.device}`} onclick={() => revokeOne(s.id)} disabled={pending(sessionsOne)}>
-                  {revoking === s.id ? "Revoking…" : "Revoke"}
-                </button>
+                <form method="post" action={`/admin/users/${user.id}?revokeSession`} onsubmit={(e) => revokeOne(e, s.id)}>
+                  <input type="hidden" name="sessionId" value={s.id} />
+                  <button type="submit" aria-label={`Revoke session on ${s.device}`} disabled={pending(sessionsOne)}>
+                    {revoking === s.id ? "Revoking…" : "Revoke"}
+                  </button>
+                </form>
               {/if}
             </td>
           </tr>
@@ -133,11 +122,13 @@
       </tbody>
     </table>
     {#if (isMe ? others.length : sessions.length) > 0}
-      <p>
-        <button type="button" onclick={revokeAll} disabled={pending(sessionsAll)}>
-          {pending(sessionsAll) ? "Revoking…" : isMe ? "Revoke all other sessions" : "Revoke all sessions"}
-        </button>
-      </p>
+      <form method="post" action={`/admin/users/${user.id}?revokeSessions`} onsubmit={(e) => go(e, "sessions", forms.sessions, {})}>
+        <p>
+          <button type="submit" disabled={pending(sessionsAll)}>
+            {pending(sessionsAll) ? "Revoking…" : isMe ? "Revoke all other sessions" : "Revoke all sessions"}
+          </button>
+        </p>
+      </form>
     {/if}
   {/if}
   {#if sessionsOne.status === "done" || sessionsOne.status === "done-unaudited"}<p role="status">Session revoked.</p>{/if}
@@ -164,9 +155,10 @@
     <p>Nothing declared yet. Add features in <code>src/app/features.ts</code>.</p>
   {:else}
     {#each features as f (f.name)}
-      <form onsubmit={(e) => saveOverride(e, f.name)}>
+      <form method="post" action={`/admin/users/${user.id}?override`} onsubmit={(e) => go(e, `override:${f.name}`, forms.override, { feature: f.name, state: choice[f.name] ?? "" })}>
+        <input type="hidden" name="feature" value={f.name} />
         <label for={`override-${f.name}`}>{f.name}</label>
-        <select id={`override-${f.name}`} name={f.name} bind:value={choice[f.name]} aria-describedby={`effective-${f.name}`}>
+        <select id={`override-${f.name}`} name="state" bind:value={choice[f.name]} aria-describedby={`effective-${f.name}`}>
           <option value="default">Use global</option>
           <option value="on">On</option>
           <option value="off">Off</option>
@@ -188,7 +180,7 @@
     <p>This is you. Use Account settings to delete your own account.</p>
   {:else}
     {#if !user.banned}
-      <form onsubmit={doBan}>
+      <form method="post" action={`/admin/users/${user.id}?ban`} onsubmit={(e) => go(e, "ban", forms.ban, { reason })}>
         <label for="ban-reason">Reason (optional)</label>
         <input id="ban-reason" type="text" name="reason" bind:value={reason} maxlength="500" aria-describedby="ban-hint" autocomplete="off" />
         <p id="ban-hint" class="hint">Only admins see this.</p>
@@ -199,10 +191,10 @@
     {#if ban.status === "done" || ban.status === "done-unaudited"}<p role="status">Banned {user.email}. Their sessions are ended.</p>{/if}
     {#if ban.status === "done-unaudited"}<p role="alert">{UNAUDITED_WARNING}</p>{/if}
     {#if ban.status === "error"}<p role="alert">{ban.message}</p>{/if}
-    <form onsubmit={doDelete}>
+    <form method="post" action={`/admin/users/${user.id}?remove`} onsubmit={(e) => go(e, "delete", forms.delete, {})}>
       <p>Deletes {user.email}, their sessions and their uploaded files. This can't be undone.</p>
       <label for="delete-confirm">Type {user.email} to confirm</label>
-      <input id="delete-confirm" type="text" name="confirm" bind:value={typed} autocomplete="off" aria-describedby={del.status === "error" ? "delete-error" : undefined} aria-invalid={del.status === "error" || undefined} />
+      <input id="delete-confirm" type="text" bind:value={typed} autocomplete="off" aria-describedby={del.status === "error" ? "delete-error" : undefined} aria-invalid={del.status === "error" || undefined} />
       <p>
         <button type="submit" disabled={typed.trim().toLowerCase() !== user.email.toLowerCase() || pending(del)}>
           {pending(del) ? "Deleting…" : "Delete user permanently"}

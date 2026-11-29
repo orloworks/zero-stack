@@ -1,12 +1,18 @@
-import { defineHandler, type InferProps } from "void";
-import { getSession } from "void/auth";
+import { type CloudContext, defineHandler, type InferProps } from "void";
+import { getAuth, getSession } from "void/auth";
 import { env } from "void/env";
+import type { Href } from "void/routes";
 import { adminSwitches, FEATURES } from "../../../src/access";
 import { inviteState } from "../../../src/invite-state";
 import { progressFor, showOnboarding } from "../../../src/onboarding";
-import { deviceLabel, findUser, listSessions, isAdmin, notFound, requireAdmin, setPasswordLink, userStatus } from "../../../src/admin";
+import { deviceLabel, findUser, listSessions, isAdmin, notFound, recordAudit, requireAdmin, setPasswordLink, userStatus } from "../../../src/admin";
+import { type Outcome, stateOf } from "../../../src/lib/admin-action";
+import { authCall, pageOutcome } from "../../../src/lib/auth-form";
+import { fields } from "../../../src/lib/fields";
 
 export type Props = InferProps<typeof loader>;
+
+const outcome = pageOutcome<Outcome>();
 
 export const loader = defineHandler(async (c) => {
   const me = requireAdmin(c);
@@ -41,5 +47,74 @@ export const loader = defineHandler(async (c) => {
       current: s.id === currentSession,
     })),
     back: `/admin${back.size ? `?${back}` : ""}`,
+    outcome: outcome.get(c),
   };
 });
+
+// The page's forms. Each runs as the signed-in admin; ban, unban, the revokes and the delete go through Better Auth's admin endpoints (authCall), so the admin
+// guard in src/admin-guard.ts checks the admin and writes the audit entry, as for any other caller.
+const target = (c: CloudContext) => c.req.param("id") ?? "";
+const admin = (c: CloudContext, key: string, path: string, body: Record<string, string>, fallback?: string) =>
+  authCall(c, path, body).then((r) => outcome.set(c, { key, state: stateOf(r, fallback) }));
+
+export const actions = {
+  // One user's override of a feature: "default" | "on" | "off". The change and its audit entry are written in one batch, so it is never unaudited.
+  override: defineHandler(async (c) => {
+    requireAdmin(c);
+    const f = await fields(c);
+    const out = await (await adminSwitches(c)).set({ feature: f.feature ?? "", userId: target(c), state: f.state });
+    outcome.set(c, { key: `override:${f.feature ?? ""}`, state: stateOf(out, "Couldn't save the override.") });
+  }),
+  unban: defineHandler(async (c) => {
+    requireAdmin(c);
+    await admin(c, "unban", "/admin/unban-user", { userId: target(c) });
+  }),
+  ban: defineHandler(async (c) => {
+    requireAdmin(c);
+    const reason = ((await fields(c)).reason ?? "").trim();
+    await admin(c, "ban", "/admin/ban-user", { userId: target(c), ...(reason && { banReason: reason }) });
+  }),
+  // A reset link (a set-password link for an unverified user in an invite-only app). It runs on the server, so Better Auth's captcha, which guards the browser
+  // route, is not in the way of an admin's own action. It says "requested", never "sent": Better Auth answers 200 even when the mail fails.
+  sendLink: defineHandler(async (c) => {
+    const me = requireAdmin(c);
+    const user = await findUser(target(c));
+    if (!user) throw notFound();
+    await getAuth(c).api.requestPasswordReset({ body: { email: user.email, redirectTo: "/reset-password" } });
+    try {
+      await recordAudit({ actor: me, verb: "send-link", target: user, detail: setPasswordLink(user) ? "set-password" : "reset" });
+      outcome.set(c, { key: "link", state: { status: "done" } });
+    } catch (e) {
+      console.error("audit write failed (send-link)", e);
+      outcome.set(c, { key: "link", state: { status: "done-unaudited" } });
+    }
+  }),
+  // One session, by id: the page never sees tokens. The token is looked up here and handed to the plugin (never internalAdapter.deleteSession: it skips the guard).
+  revokeSession: defineHandler(async (c) => {
+    requireAdmin(c);
+    const id = (await fields(c)).sessionId;
+    const session = (await listSessions(target(c))).find((s) => s.id === id);
+    if (!session) return outcome.set(c, { key: "session", state: { status: "error", message: "That session has already ended." } });
+    await admin(c, "session", "/admin/revoke-user-session", { sessionToken: session.token }, "Couldn't revoke the session.");
+  }),
+  // Revoking your own sessions through the admin endpoint would end this one too, so for yourself it is "other sessions", the account call.
+  revokeSessions: defineHandler(async (c) => {
+    const me = requireAdmin(c);
+    const mine = target(c) === me.id;
+    const current = getSession()?.session.id;
+    const count = (await listSessions(target(c))).filter((s) => !mine || s.id !== current).length;
+    const r = await authCall(c, mine ? "/revoke-other-sessions" : "/admin/revoke-user-sessions", mine ? {} : { userId: target(c) });
+    outcome.set(c, { key: "sessions", state: stateOf(r), count });
+  }),
+  // The delete goes to the Users page, which says who was deleted.
+  remove: defineHandler(async (c) => {
+    requireAdmin(c);
+    const user = await findUser(target(c));
+    if (!user) throw notFound();
+    const r = await authCall(c, "/admin/remove-user", { userId: user.id });
+    const state = stateOf(r, "Couldn't delete the user.");
+    if (state.status === "error") return outcome.set(c, { key: "delete", state });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the query string is built at run time; Href lists only the routes the build knows
+    return c.redirect(`/admin?deleted=${encodeURIComponent(user.email)}${state.status === "done-unaudited" ? "&unaudited=1" : ""}` as Href, 303);
+  }),
+};

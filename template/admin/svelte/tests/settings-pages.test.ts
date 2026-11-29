@@ -8,7 +8,7 @@ const read = (f: string) => readFileSync(join(root, f), "utf8");
 const page = read("pages/admin/settings.svelte");
 
 it("each setting is its own form with a label, its description, its default and its own Save", () => {
-  expect(page).toContain("<form novalidate");
+  expect(page).toContain(`<form method="post" action="/admin/settings?save" novalidate`);
   expect(page).toContain("{s.description}");
   expect(page).toContain("Default: {s.defaultText}");
   expect(page).toContain("aria-label={`Save ${s.key}`}");

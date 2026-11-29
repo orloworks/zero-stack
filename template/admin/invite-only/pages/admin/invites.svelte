@@ -1,65 +1,65 @@
 <script lang="ts">
-  import { useRouter } from "@void/svelte";
-  import { type ActionState, runAction, UNAUDITED_WARNING } from "../../src/lib/admin-action";
+  import { useForm } from "@void/svelte";
+  import { type Now, run, stateFor, UNAUDITED_WARNING } from "../../src/lib/admin-action";
   import { type InviteKind, parseInvite, previewDomain } from "../../src/lib/invite-entry";
   import type { Props } from "./invites.server";
 
-  let { prefill, secret, invites, loadError }: Props = $props();
-  const router = useRouter();
+  let { prefill, secret, invites, loadError, outcome }: Props = $props();
 
   let kind = $state<InviteKind>("email");
   // svelte-ignore state_referenced_locally
   let value = $state(prefill);
   let touched = $state(false);
-  let add = $state<ActionState>({ status: "idle" });
-  let row = $state<ActionState>({ status: "idle" });
   let busy = $state("");
+  // Each form posts to an action of this page: through useForm once the page has loaded, as a plain POST before that or without JavaScript.
+  // A row's form is the revoke action; its Send invite button posts to the send action instead.
+  const adding = useForm("/admin/invites?add", { kind: "", value: "" }, { throwOnError: false });
+  const sending = useForm("/admin/invites?send", { id: "" }, { throwOnError: false });
+  const revoking = useForm("/admin/invites?revoke", { id: "" }, { throwOnError: false });
+  const now = $state<Now>({ busy: "", failed: "" });
+  // Picking the other kind clears the last answer to the Invite form.
+  let cleared = $state(false);
+  const add = $derived(cleared ? { status: "idle" as const } : stateFor("add", now, outcome));
+  const row = $derived(stateFor("row", now, outcome));
   // What the server confirmed, shown as it said it (D6): the success line and the notes after a revoke.
-  let said = $state({ message: "", notes: [] as string[] });
+  const said = $derived({ message: outcome?.message ?? "", notes: outcome?.notes ?? [] });
 
   const parsed = $derived(parseInvite(kind, value));
   const error = $derived(touched && "error" in parsed ? parsed.error : "");
-  const pending = (s: ActionState) => s.status === "pending";
+  const pending = (s: { status: string }) => s.status === "pending";
   const date = (d: Date) => d.toISOString().slice(0, 10);
 
-  // The server's reply, kept for the message; the helper only needs the Response.
-  const post = (url: string, body?: Record<string, string>) => async () => {
-    const res = await fetch(url, { method: "POST", ...(body && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) });
-    said = (await res.clone().json().catch(() => ({}))) as typeof said;
-    return res;
-  };
-
-  async function submit(e: SubmitEvent) {
+  function submit(e: SubmitEvent) {
     e.preventDefault();
     touched = true;
     if ("error" in parsed) return;
-    said = { message: "", notes: [] };
-    row = { status: "idle" };
-    if ((await runAction((s) => (add = s), post("/api/admin/invites", { kind, value }), "Couldn't add the invite.")).status !== "error") {
+    cleared = false;
+    return run(now, "add", adding, { kind, value });
+  }
+  async function act(e: SubmitEvent, id: string) {
+    e.preventDefault();
+    const send = e.submitter instanceof HTMLButtonElement && e.submitter.formAction.endsWith("?send");
+    busy = id;
+    await run(now, "row", send ? sending : revoking, { id });
+    busy = "";
+  }
+  $effect(() => {
+    if (outcome?.key === "add" && outcome.state.status !== "error") {
       value = "";
       touched = false;
-      router.refresh();
     }
-  }
-  async function act(id: string, path: string, fallback: string) {
-    busy = id;
-    said = { message: "", notes: [] };
-    add = { status: "idle" };
-    const out = await runAction((s) => (row = s), post(`/api/admin/invites/${id}/${path}`), fallback);
-    busy = "";
-    if (out.status !== "error") router.refresh();
-  }
+  });
 </script>
 
 <h1 tabindex="-1">Invites</h1>
 
 <section aria-labelledby="add-title">
   <h2 id="add-title">Invite someone</h2>
-  <form onsubmit={submit} novalidate>
+  <form method="post" action="/admin/invites?add" onsubmit={submit} novalidate>
     <fieldset>
       <legend>Invite</legend>
-      <label class="choice"><input id="kind-email" type="radio" name="kind" value="email" bind:group={kind} onchange={() => (add = { status: "idle" })} /> Exact email</label>
-      <label class="choice"><input id="kind-domain" type="radio" name="kind" value="domain" bind:group={kind} onchange={() => (add = { status: "idle" })} /> Whole domain</label>
+      <label class="choice"><input id="kind-email" type="radio" name="kind" value="email" bind:group={kind} onchange={() => (cleared = true)} /> Exact email</label>
+      <label class="choice"><input id="kind-domain" type="radio" name="kind" value="domain" bind:group={kind} onchange={() => (cleared = true)} /> Whole domain</label>
     </fieldset>
     <label for="invite-value">{kind === "domain" ? "Domain" : "Email address"}</label>
     <input
@@ -105,14 +105,17 @@
               <td>{i.entry}{#if i.entry.startsWith("@")}<span class="hint"> (anyone at this domain)</span>{/if}</td>
               <td class="wide"><time datetime={i.createdAt.toISOString()}>{date(i.createdAt)}</time>{i.addedBy ? ` by ${i.addedBy}` : ""}{#if i.lastSentAt}<span class="hint"> · email requested {date(i.lastSentAt)}</span>{/if}</td>
               <td>
-                {#if !i.entry.startsWith("@")}
-                  <button type="button" aria-label={`Send invite email to ${i.entry}`} onclick={() => act(i.id, "send", "Couldn't request the invite email.")} disabled={pending(row)}>
-                    {busy === i.id && pending(row) ? "Sending…" : "Send invite"}
+                <form method="post" action="/admin/invites?revoke" onsubmit={(e) => act(e, i.id)}>
+                  <input type="hidden" name="id" value={i.id} />
+                  {#if !i.entry.startsWith("@")}
+                    <button type="submit" formaction="/admin/invites?send" aria-label={`Send invite email to ${i.entry}`} disabled={pending(row)}>
+                      {busy === i.id && pending(row) ? "Sending…" : "Send invite"}
+                    </button>
+                  {/if}
+                  <button type="submit" aria-label={`Revoke ${i.entry}`} disabled={pending(row)}>
+                    {busy === i.id && pending(row) ? "Revoking…" : "Revoke"}
                   </button>
-                {/if}
-                <button type="button" aria-label={`Revoke ${i.entry}`} onclick={() => act(i.id, "revoke", "Couldn't remove the invite.")} disabled={pending(row)}>
-                  {busy === i.id && pending(row) ? "Revoking…" : "Revoke"}
-                </button>
+                </form>
               </td>
             </tr>
           {/each}
