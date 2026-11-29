@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { type Confirmation, confirm, readConfirmation } from "../src/consent";
 import { pageOutcome } from "../src/lib/auth-form";
 import { fields } from "../src/lib/fields";
@@ -21,3 +21,6 @@ export const actions = {
     outcome.set(c, { token, ...(await confirm(token)) });
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Confirm your subscription" }));

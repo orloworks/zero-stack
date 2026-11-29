@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import type { Props } from "./sign-in.server";
 
   let { error }: Props = $props();
@@ -40,5 +40,5 @@
     <button type="submit" disabled={form.pending}>{form.pending ? "Signing in…" : "Sign in"}</button>
     {#if message}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{message}</p>{/if}
   </form>
-  <a href="/sign-up">Create an account</a>
+  <Link href="/sign-up">Create an account</Link>
 </main>

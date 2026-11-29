@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import { auth } from "void/client";
   import type { Props } from "./settings.server";
 
@@ -83,6 +83,6 @@
   {:else}
     <h1 tabindex="-1">Account</h1>
     <p>Sign in to manage your account</p>
-    <a href="/sign-in">Sign in</a>
+    <Link href="/sign-in">Sign in</Link>
   {/if}
 </main>

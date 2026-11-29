@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { requireAdmin } from "../../src/admin";
 import { type Outcome, stateOf } from "../../src/lib/admin-action";
 import { pageOutcome } from "../../src/lib/auth-form";
@@ -51,3 +51,6 @@ export const actions = {
     outcome.set(c, { key: f.key ?? "", state: stateOf(await adminSettings(c).reset(f.key ?? ""), "Couldn't reset the setting.") });
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Admin: Settings" }));

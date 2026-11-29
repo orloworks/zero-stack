@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { adminSwitches, FEATURES } from "../../src/access";
 import { requireAdmin } from "../../src/admin";
 import { type Outcome, stateOf } from "../../src/lib/admin-action";
@@ -29,3 +29,6 @@ export const actions = {
     outcome.set(c, { key: f.feature ?? "", state: stateOf(out, "Couldn't save the feature.") });
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Admin: Features" }));

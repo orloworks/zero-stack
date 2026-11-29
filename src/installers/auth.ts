@@ -23,6 +23,11 @@ export function installAuth(dir: string, config: Config): void {
   editFile(dir, "void.config.ts", (s) =>
     replaceAnchor(s, "export default defineConfig({", 'export default defineConfig({\n  "auth": { "providers": ["email"] },', "void.config.ts"),
   );
+  // Every svelte page's head() names the page; this adds the app's name once, site-wide.
+  if (framework === "svelte")
+    editFile(dir, "void.config.ts", (s) =>
+      replaceAnchor(s, "export default defineConfig({\n", `export default defineConfig({\n  "head": { "titleTemplate": ${JSON.stringify(`%s | ${config.name}`)} },\n`, "void.config.ts"),
+    );
 
   addPaths(dir, { "@auth-schema": ["./.void/better-auth-schema.ts"] });
 

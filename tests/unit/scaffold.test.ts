@@ -572,6 +572,27 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
       expect([fw, f, readFileSync(join(import.meta.dir, "../../template/auth", fw, "pages", f), "utf8").match(/<form\s+method="post"/g)?.length]).toEqual([fw, f, 1]);
 });
 
+// #144 part 3: in-app links are Void's <Link> (client navigation, typed hrefs); a raw <a> is only for another site (a new tab) or an API route. A full document
+// load is only for a new or ended session (sign-in, sign-up, sign-out) and the Stripe redirects. Every scaffold page names itself with head(); void.config.ts
+// adds the app's name once.
+test("svelte pages link with <Link>, reload only for a session change or Stripe, and each sets its title with head()", async () => {
+  for (const flags of [{ inviteOnly: true }, { inviteOnly: false }]) {
+    const { dir, run } = adminApp({ accountDeletion: true, turnstile: true, marketing: true, storage: true, payments: true, ...flags });
+    await run();
+    const pages = readdirSync(join(dir, "pages"), { recursive: true }).map(String).filter((f) => f.endsWith(".svelte"));
+    const reloads: string[] = [];
+    for (const f of pages) {
+      const src = readFileSync(join(dir, "pages", f), "utf8");
+      for (const [tag] of src.matchAll(/<a\b[^>]*>/g)) expect([f, tag, /target="_blank"|href="\/api\//.test(tag)]).toEqual([f, tag, true]);
+      if (/location\.(href\s*=|reload\(|assign\(|replace\()/.test(src)) reloads.push(f);
+      if (f.endsWith("layout.svelte") || f === "index.svelte") continue; // index.svelte is create-void's own page
+      expect([f, readFileSync(join(dir, "pages", f.replace(/\.svelte$/, ".server.ts")), "utf8").includes("export const head = defineHead(")]).toEqual([f, true]);
+    }
+    expect(reloads.sort()).toEqual(["billing.svelte", "settings.svelte", "sign-in.svelte", "sign-up.svelte"]);
+    expect(readFileSync(join(dir, "void.config.ts"), "utf8")).toContain(`"head": { "titleTemplate": "%s | ${cfg.name}" },`);
+  }
+});
+
 test("--storage with --auth adds requireAuth routes on any framework and leaves the pages alone", async () => {
   for (const framework of ["react", "vue", "solid"] as const) {
     const { dir, run } = storageApp({ framework, auth: true, storage: true });

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import { type Now, run, stateFor } from "../../src/lib/admin-action";
   import { SAVED } from "../../src/lib/admin-display";
   import type { Props } from "./features.server";
@@ -33,7 +33,7 @@
 <h1 tabindex="-1">Features</h1>
 
 {#if loadError}
-  <p role="alert">Couldn't load features. <a href="/admin/features">Retry</a></p>
+  <p role="alert">Couldn't load features. <Link href="/admin/features">Retry</Link></p>
 {:else if features.length === 0}
   <p>Nothing declared yet. Add features in <code>src/app/features.ts</code>.</p>
 {:else}

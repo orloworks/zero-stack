@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { authCall, type AuthError, pageOutcome } from "../src/lib/auth-form";
 import { fields } from "../src/lib/fields";
 
@@ -24,3 +24,6 @@ export const actions = {
     outcome.set(c, res.code === "INVALID_TOKEN" ? { invalid: true } : { token, error: { code: res.code, message: res.message } });
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Choose a new password" }));

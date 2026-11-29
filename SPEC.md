@@ -172,7 +172,7 @@ contribute parts to that one file and edit pages at HTML-comment markers the sve
 marker is a hard error like any anchor. Each add-on also appends a section to the routing block
 in `AGENTS.md`.
 
-Every svelte auth, Account and marketing form is a plain `<form method="post" action="/<page>?<name>">`
+Every svelte auth, Account, marketing, admin and invite form is a plain `<form method="post" action="/<page>?<name>">`
 posting to a named action in the page's `.server.ts` (#144), submitted through `useForm` once the
 page has loaded and natively before that, so no field ever lands in a URL. Auth actions call Better
 Auth through `authCall` (`src/lib/auth-form.ts`), which goes through `auth.handler` rather than
@@ -180,7 +180,11 @@ Auth through `authCall` (`src/lib/auth-form.ts`), which goes through `auth.handl
 hooks); the Turnstile widget's `cf-turnstile-response` field becomes the `x-captcha-response`
 header. The action's outcome reaches the re-run loader on the same request (`pageOutcome`), so a
 refusal shows on the page with or without JavaScript. Sign-in and sign-up redirect to `/` (303)
-and reload it after a script submit. Gate: `scripts/gate/checks/forms.ts`.
+and reload it after a script submit. Admin actions start with `requireAdmin` and answer through the
+same outcome (`stateOf` in `src/lib/admin-action.ts`). In-app links are Void's `<Link>` (with
+`routeUrl()` for built URLs); a full document load is kept only for sign-in, sign-up, sign-out and
+the Stripe redirects. Every scaffold page exports `head()` with its title, and the svelte
+`void.config.ts` gets `head.titleTemplate` `"%s | <app name>"`. Gate: `scripts/gate/checks/forms.ts`.
 
 - `--account-deletion` (svelte): Delete-account section on `/settings`, confirmed with the
   current password; the server always requires it (an `auth.ts` `before` hook returns 400 without
@@ -284,8 +288,8 @@ and reload it after a script submit. Gate: `scripts/gate/checks/forms.ts`.
     response. A successful reset marks the user verified and ends every session (`revokeSessionsOnPasswordReset`), so only the inbox
     owner gets in. Unlisted addresses keep today's sign-up, sign-in and verify link. Limit: a provider you add that marks an email
     verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Second limit: these rules cover only accounts that are unverified when their address is on the list. Before you add an address (or an `@domain` entry, which lists every account at that domain) that already has a verified account, have its inbox owner run Forgot password (the reset replaces the password and ends every session) or delete the account; otherwise whoever signed it up keeps their password and sessions, now as an admin. Success copy says
-    "requested", never "sent". Every form uses `runAction` (`src/lib/admin-action.ts`: pending, done, done-unaudited, error).
-  - **Send link**: `POST /api/admin/users/:id/send-link` calls `requestPasswordReset` on the server (no Turnstile token
+    "requested", never "sent". Every form posts to a page action (pending, done, done-unaudited, error: `src/lib/admin-action.ts`).
+  - **Send link**: the user page's `sendLink` action (and `POST /api/admin/users/:id/send-link`) calls `requestPasswordReset` on the server (no Turnstile token
     needed) and audits it, and refuses a missing or foreign `Origin` with 403; with `--invite-only` an unverified user's link is mailed as "Set your password".
   - **Invites** (`--admin --invite-only`, #53; U4, E10). Invites live in the database: `db/schema/invites.ts` (`invite`: an exact
     email or `@domain`, lower case, unique; who added it, `set null`; when; when its email was last requested) and `src/invites.ts`.

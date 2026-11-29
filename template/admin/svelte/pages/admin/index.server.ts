@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { env } from "void/env";
 import { isAdmin, listUsers, PAGE_SIZE, requireAdmin, userStatus } from "../../src/admin";
 import { inviteState } from "../../src/invite-state";
@@ -33,3 +33,6 @@ export const loader = defineHandler(async (c) => {
     return { ...base, users: [], total: 0, invite: null, onboarding: false, loadError: true };
   }
 });
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Admin: Users" }));

@@ -19,7 +19,8 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
     const addr = (n: string) => `${n}-${ts}@example.com`;
     const [boss, plain, owner2, owner3, victim, other] = [addr("boss"), addr("plain"), addr("owner2"), addr("owner3"), addr("victim"), addr("other")];
     const call = (b: string, method: string, path: string, cookie = "", body?: object) => h.request(path, { base: b, method, redirect: "manual", cookie, body });
-    const html = (b: string, path: string, cookie = "") => call(b, "GET", path, cookie).then(async (r) => ({ status: r.status, text: await r.text(), location: r.headers.get("location") }));
+    // Svelte's hydration markers (<!---->, as a <Link>'s children leave before its </a>) are dropped, so a check can match `>text</a>`.
+    const html = (b: string, path: string, cookie = "") => call(b, "GET", path, cookie).then(async (r) => ({ status: r.status, text: (await r.text()).replace(/<!--[^]*?-->/g, ""), location: r.headers.get("location") }));
     const sessionUser = (b: string, cookie: string) => fetch(`${b}/api/auth/get-session`, { headers: { cookie } }).then((r) => r.json() as Promise<any>).then((j) => j?.user ?? null);
     // A user with a session: a verified one signs in (in an invite-only app the set-password link verifies and sets the password); an unverified one only exists in an app that lets sign-in wait on mail.
     const mk = async (b: string, address: string, verified = true) => {
@@ -161,8 +162,8 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
       if (auditRows().length !== auditBefore) throw new Error("a refused revoke wrote an audit entry");
       if ((await call(b, "POST", revokeUrl(victimU.id, "no-such"), bossU.cookie)).status !== 404) throw new Error("revoke of an unknown session id was not 404");
       if ((await call(b, "POST", revokeUrl(victimU.id, before[0]!.id), plainU.cookie)).status !== 404) throw new Error("a non-admin's revoke was not 404");
-      const revoke = await call(b, "POST", revokeUrl(victimU.id, before[0]!.id), bossU.cookie);
       const revokes = () => auditRows().filter((r) => r.verb === "revoke-session").length, revokedBefore = revokes(); // the forms check revoked one before this
+      const revoke = await call(b, "POST", revokeUrl(victimU.id, before[0]!.id), bossU.cookie);
       if (revoke.status !== 200 || sessionsOf().length !== before.length - 1 || revokes() !== revokedBefore + 1) throw new Error(`revoke by id -> ${revoke.status}, ${sessionsOf().length} of ${before.length} sessions left`);
       if ((await call(b, "POST", "/api/auth/admin/revoke-user-sessions", bossU.cookie, { userId: victimU.id })).status !== 200 || sessionsOf().length) throw new Error("revoke-user-sessions left a session");
       if (!auditRows().some((r) => r.verb === "revoke-session" && r.target_email === victim) || !auditRows().some((r) => r.verb === "revoke-sessions" && r.target_email === victim)) throw new Error("no audit entries for the revokes");
@@ -209,8 +210,8 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
       // Before-hooks run ahead of the endpoint's own checks: a cross-origin delete with the admin's cookie must be refused before the guard purges anything.
       const keep = await mk(b, addr("keep"));
       if (config.storage && (await upload(b, keep.cookie, "keep.txt", "keep")) !== 201) throw new Error("the kept user's upload failed");
-      const evil = await h.request("/api/auth/admin/remove-user", { base: b, method: "POST", body: { userId: keep.id }, origin: { foreign: "https://evil.test" }, cookie: bossU.cookie });
       const deletes = () => auditRows().filter((r) => r.verb === "delete-user").length, deletesBefore = deletes(); // the forms check deleted one before this
+      const evil = await h.request("/api/auth/admin/remove-user", { base: b, method: "POST", body: { userId: keep.id }, origin: { foreign: "https://evil.test" }, cookie: bossU.cookie });
       if (evil.status !== 403) throw new Error(`a cross-origin remove-user -> ${evil.status}, expected 403`);
       if (!rows("user", "SELECT 1 FROM user WHERE id = ?", keep.id).length || (config.storage && !r2Keys().includes(`users/${keep.id}/keep.txt`))) throw new Error("a refused cross-origin remove-user purged files or deleted the user");
       if (deletes() !== deletesBefore) throw new Error("a refused cross-origin remove-user was audited");

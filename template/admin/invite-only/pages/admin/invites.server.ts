@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { env } from "void/env";
 import { requireAdmin } from "../../src/admin";
 import { type Outcome, stateOf } from "../../src/lib/admin-action";
@@ -51,3 +51,6 @@ export const actions = {
     outcome.set(c, { key: "row", state: stateOf(out, "Couldn't remove the invite."), ...(out.ok && { message: out.message, notes: out.notes }) });
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Admin: Invites" }));

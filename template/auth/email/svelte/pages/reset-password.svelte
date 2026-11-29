@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import type { Props } from "./reset-password.server";
 
   let { token, invalid, error }: Props = $props();
@@ -35,7 +35,7 @@
   {#if invalid}
     <h1>Reset your password</h1>
     <p>This reset link has expired or was already used.</p>
-    <a href="/forgot-password">Request a new link</a>
+    <Link href="/forgot-password">Request a new link</Link>
   {:else}
     <h1>Choose a new password</h1>
     <form method="post" action="/reset-password?resetPassword" onsubmit={submit}>

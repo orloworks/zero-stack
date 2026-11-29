@@ -22,6 +22,6 @@ export function installEmail(dir: string): void {
   editFile(dir, PAGE, (s) => {
     s = replaceAnchor(s, "  let { error }: Props = $props();\n", "  let { error, reset }: Props = $props();\n", PAGE);
     s = replaceAnchor(s, "  <!-- zero-stack:sign-in-notice -->\n", '  {#if reset}<p role="status">Password updated. Sign in with your new password.</p>{/if}\n', PAGE);
-    return replaceAnchor(s, "    <!-- zero-stack:sign-in-forgot-link -->\n", '    <a href="/forgot-password">Forgot password?</a>\n', PAGE);
+    return replaceAnchor(s, "    <!-- zero-stack:sign-in-forgot-link -->\n", '    <Link href="/forgot-password">Forgot password?</Link>\n', PAGE);
   });
 }

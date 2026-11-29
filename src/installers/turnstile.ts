@@ -6,7 +6,7 @@ import type { Config } from "../flags";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/auth/turnstile");
 const MARK = "<!-- zero-stack:turnstile -->\n";
-const IMPORT = '  import { useForm } from "@void/svelte";\n';
+const IMPORT = '  import { Link, useForm } from "@void/svelte";\n';
 const STATE = "  let alertEl: HTMLElement | undefined = $state();\n";
 const SUBMIT = "    failed = false;\n    try {\n      await form.post();\n    } catch {\n      failed = true;\n    }\n";
 // The widget's form field: Cloudflare's widget adds it to the form for a plain POST, and the page copies the token into it for a script submit.

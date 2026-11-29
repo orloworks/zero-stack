@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import { type Now, run, stateFor } from "../../src/lib/admin-action";
   import { SAVED } from "../../src/lib/admin-display";
   import type { Props } from "./settings.server";
@@ -35,7 +35,7 @@
 <h1 tabindex="-1">Settings</h1>
 
 {#if loadError}
-  <p role="alert">Couldn't load settings. <a href="/admin/settings">Retry</a></p>
+  <p role="alert">Couldn't load settings. <Link href="/admin/settings">Retry</Link></p>
 {:else if settings.length === 0}
   <p>Nothing declared yet. Add settings in <code>src/app/settings.ts</code>.</p>
 {:else}

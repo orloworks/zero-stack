@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { describeAudit, listAudit, PAGE_SIZE, requireAdmin } from "../../src/admin";
 
 export type Props = InferProps<typeof loader>;
@@ -18,3 +18,6 @@ export const loader = defineHandler(async (c) => {
     return { user, page, pageSize: PAGE_SIZE, total: 0, loadError: true, entries: [] };
   }
 });
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Admin: Audit log" }));

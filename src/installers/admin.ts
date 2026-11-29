@@ -55,7 +55,7 @@ export function installAdmin(dir: string, config: Config): void {
     s = replaceAnchor(s, "  let { user, outcome }: Props = $props();\n", "  let { user, admin, outcome }: Props = $props();\n", ACCOUNT);
     return replaceAnchor(s, "    <p>Signed in as {user.email}</p>\n", `    <p>Signed in as {user.email}</p>
     {#if admin === "admin"}
-      <p><a href="/admin">Admin</a></p>
+      <p><Link href="/admin">Admin</Link></p>
     {/if}
 `, ACCOUNT);
   });

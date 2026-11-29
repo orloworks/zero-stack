@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import { type Now, run, stateFor, UNAUDITED_WARNING } from "../../src/lib/admin-action";
   import { type InviteKind, parseInvite, previewDomain } from "../../src/lib/invite-entry";
   import type { Props } from "./invites.server";
@@ -83,7 +83,7 @@
 </section>
 
 {#if loadError}
-  <p role="alert">Couldn't load invites. <a href="/admin/invites">Retry</a></p>
+  <p role="alert">Couldn't load invites. <Link href="/admin/invites">Retry</Link></p>
 {:else}
   <section aria-labelledby="added-title">
     <h2 id="added-title">Added here</h2>

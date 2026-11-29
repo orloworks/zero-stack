@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { findList, unsubscribe } from "../src/consent";
 import { pageOutcome } from "../src/lib/auth-form";
 import { fields } from "../src/lib/fields";
@@ -33,3 +33,6 @@ export const actions = {
     outcome.set(c, { token: f.token ?? "", list: f.list ?? "", done: f.scope === "all" ? "all" : "list", ...(out.ok ? { again: out.message } : { error: out.message }) });
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Unsubscribe" }));

@@ -1,4 +1,4 @@
-import { defineHandler, type InferProps } from "void";
+import { defineHandler, defineHead, type InferProps } from "void";
 import { getUser } from "void/auth";
 import { env } from "void/env";
 import { subscriptionsFor } from "../src/billing";
@@ -17,3 +17,6 @@ export const loader = defineHandler(async () => {
   const view = billingView(await subscriptionsFor(user.id), (name) => planNamed(name)?.label ?? name);
   return { user: { email: user.email }, configured, plans, view };
 });
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Billing" }));

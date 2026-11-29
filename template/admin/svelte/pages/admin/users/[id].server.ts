@@ -1,7 +1,7 @@
-import { type CloudContext, defineHandler, type InferProps } from "void";
+import { type CloudContext, defineHandler, defineHead, type InferProps } from "void";
 import { getAuth, getSession } from "void/auth";
 import { env } from "void/env";
-import type { Href } from "void/routes";
+import { type Href, routeUrl } from "void/routes";
 import { adminSwitches, FEATURES } from "../../../src/access";
 import { inviteState } from "../../../src/invite-state";
 import { progressFor, showOnboarding } from "../../../src/onboarding";
@@ -20,11 +20,6 @@ export const loader = defineHandler(async (c) => {
   if (!user) throw notFound();
   const sessions = await listSessions(user.id); // the page gets ids, never tokens (CSO-1)
   const currentSession = getSession()?.session.id;
-  const back = new URLSearchParams();
-  for (const k of ["q", "page"]) {
-    const v = c.req.query(k);
-    if (v) back.set(k, v);
-  }
   const admin = isAdmin(env.ADMIN_EMAILS, user);
   // An unverified user whose address is no longer invited can't finish signing up (D5): the status line says so.
   const notInvited = !user.emailVerified && (await inviteState(user.email)) === "not-invited";
@@ -46,7 +41,7 @@ export const loader = defineHandler(async (c) => {
       expiresAt: s.expiresAt,
       current: s.id === currentSession,
     })),
-    back: `/admin${back.size ? `?${back}` : ""}`,
+    back: routeUrl("/admin", { query: { q: c.req.query("q") || undefined, page: c.req.query("page") || undefined } }),
     outcome: outcome.get(c),
   };
 });
@@ -118,3 +113,6 @@ export const actions = {
     return c.redirect(`/admin?deleted=${encodeURIComponent(user.email)}${state.status === "done-unaudited" ? "&unaudited=1" : ""}` as Href, 303);
   }),
 };
+
+// The page title; void.config.ts adds the app name (its head.titleTemplate).
+export const head = defineHead(() => ({ title: "Admin: User" }));

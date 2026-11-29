@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
+  import { routeUrl } from "void/routes";
   import { type ActionState, type Now, run, stateFor, UNAUDITED_WARNING } from "../../../src/lib/admin-action";
   import { SAVED } from "../../../src/lib/admin-display";
   import type { Props } from "./[id].server";
@@ -60,7 +61,7 @@
   });
 </script>
 
-<p><a href={back}>Back to users</a></p>
+<p><Link href={back}>Back to users</Link></p>
 <h1 tabindex="-1">{user.email}</h1>
 <p>{user.name}</p>
 <p id="status" class={`status-${status.word.toLowerCase()}`}>{status.line}</p>
@@ -172,7 +173,7 @@
   {/if}
 </section>
 
-<p><a href={`/admin/audit?user=${encodeURIComponent(user.email)}`}>View audit log</a></p>
+<p><Link href={routeUrl("/admin/audit", { query: { user: user.email } })}>View audit log</Link></p>
 
 <section class="danger-zone" aria-labelledby="danger-title">
   <h2 id="danger-title">Danger zone</h2>

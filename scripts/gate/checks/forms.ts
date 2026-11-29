@@ -16,7 +16,9 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
   const html = async (path: string, cookie?: string) => {
     const r = await h.request(path, { base, cookie, origin: "none" });
     check(r.status === 200, `GET ${path} -> ${r.status}`);
-    return r.text();
+    const text = await r.text();
+    check(/<title>[^<]+ \| [^<]+<\/title>/.test(text), `GET ${path} has no page title with the app's name`); // the page's head() and void.config.ts's titleTemplate
+    return text;
   };
   // The form on `path` whose action (or a submit button's formaction) is `?name`, as its page renders it: the action URL, and every field name the post below
   // uses must be one of the page's own.

@@ -56,7 +56,7 @@ export function installAccountDeletion(dir: string, config: Config): void {
     s = replaceAnchor(s, "  {#if user}\n", `  {#if outcome?.deleted}
     <h1 tabindex="-1" bind:this={endingHeading}>Account deleted</h1>
     <p>Your account and its data${files} have been permanently deleted.</p>
-    <a href="/">Back to home</a>
+    <Link href="/">Back to home</Link>
   {:else if user}
 `, PAGE);
     return replaceAnchor(s, "    <!-- zero-stack:account-deletion -->\n", `    <section aria-labelledby="delete-account-title">

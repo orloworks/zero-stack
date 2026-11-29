@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { useForm } from "@void/svelte";
+  import { Link, useForm } from "@void/svelte";
   import type { Props } from "./sign-up.server";
 
   let { outcome }: Props = $props();
@@ -45,5 +45,5 @@
     {#if message}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{message}</p>{/if}
   </form>
   {/if}
-  <a href="/sign-in">Already have an account?</a>
+  <Link href="/sign-in">Already have an account?</Link>
 </main>

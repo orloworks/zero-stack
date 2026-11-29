@@ -22,7 +22,7 @@ export function installPayments(dir: string, config: Pick<Config, "admin">): voi
     if (!Array.isArray(ts.include)) throw anchorError("include", "tsconfig.json");
     if (!ts.include.includes("scripts")) ts.include.push("scripts");
   });
-  editFile(dir, ACCOUNT, (s) => replaceAnchor(s, "    <p>Signed in as {user.email}</p>\n", '    <p>Signed in as {user.email}</p>\n    <p><a href="/billing">Billing</a></p>\n', ACCOUNT));
+  editFile(dir, ACCOUNT, (s) => replaceAnchor(s, "    <p>Signed in as {user.email}</p>\n", '    <p>Signed in as {user.email}</p>\n    <p><Link href="/billing">Billing</Link></p>\n', ACCOUNT));
   if (config.admin) installPaymentsAdmin(dir);
 }
 
