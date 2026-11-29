@@ -36,6 +36,15 @@ export async function staticChecks(ctx: Ctx): Promise<void> {
     if (/testUtils|tests\/signed-in/.test(readFileSync(join(app, "auth.ts"), "utf8") + readFileSync(join(app, "src/app/auth.ts"), "utf8"))) throw new Error("the auth config names the test helper");
     console.log(`gate: the signed-in test helper is in none of the ${built.length} built files and in no auth config`);
   }
+  if (config.framework === "svelte") {
+    // #167: the example .dev route is in no built file. Vite's server manifest lists every bundled route module, so it must list routes/ but not this one.
+    const manifest = Object.keys(JSON.parse(readFileSync(join(app, "dist/ssr/.vite/manifest.json"), "utf8")));
+    if (!manifest.some((k) => k.startsWith("routes/"))) throw new Error("dist/ssr/.vite/manifest.json lists no routes/ module, so it cannot prove the .dev route is absent");
+    const built = readdirSync(join(app, "dist"), { recursive: true, encoding: "utf8" }).map((f) => join(app, "dist", f)).filter((f) => statSync(f).isFile());
+    const leaked = [...manifest.filter((k) => k.startsWith("routes/api/test/")), ...built.filter((f) => readFileSync(f, "utf8").includes("/api/test/ping"))];
+    if (leaked.length) throw new Error(`the build ships the .dev test route routes/api/test/ping: ${leaked.join(", ")}`);
+    console.log(`gate: /api/test/ping is in none of the ${built.length} built files and not in the server manifest`);
+  }
   if (config.tailwind) {
     // The banner only survives if tailwind processed pages/style.css (a raw `@import "tailwindcss"` would not have it).
     const css = readdirSync(join(app, "dist/client/assets")).filter((f) => f.endsWith(".css"))

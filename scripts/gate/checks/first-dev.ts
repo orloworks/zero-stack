@@ -11,6 +11,12 @@ export async function firstDevChecks(ctx: Ctx): Promise<{ port: number }> {
     console.log("gate: shadcn Button rendered");
   }
   console.log(`gate: GET / -> ${status}`);
+  if (config.framework === "svelte") { // #167: the example .dev route answers in dev (staticChecks proves the build left it out)
+    const r = await fetch(`http://localhost:${port}/api/test/ping`);
+    const body = await r.text();
+    if (r.status !== 200 || body !== JSON.stringify({ ok: true })) throw new Error(`GET /api/test/ping on vp dev -> ${r.status} ${body.slice(0, 200)}`);
+    console.log("gate: GET /api/test/ping on vp dev -> 200 {\"ok\":true}");
+  }
   if (config.zodRpc) {
     const post = (body: unknown) =>
       fetch(`http://localhost:${port}/api/echo`, {
