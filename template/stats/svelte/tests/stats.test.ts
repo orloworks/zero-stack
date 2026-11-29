@@ -64,6 +64,9 @@ it("the walk rejects its own bad examples, so a walk that stops working fails", 
     "verified is not a count: -1",
     "banned is not a count: 1.5",
   ]);
+  // A list's items are walked: an email inside one is caught; null (a number the app could not read) passes.
+  expect(personProblems({ users: { total: [1, "ann@example.com", null] } })).toEqual(['total[] is not a count: "ann@example.com"']);
+  expect(personProblems({ users: { total: [{ email: 0 }] } })).toEqual(['unknown key "email" in total[]']);
   expect(personProblems({ zeroStack: "ann@example.com", generatedAt: "yesterday" })).toEqual([
     'zeroStack is not in its fixed shape: "ann@example.com"',
     'generatedAt is not in its fixed shape: "yesterday"',

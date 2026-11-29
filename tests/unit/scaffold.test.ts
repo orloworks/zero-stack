@@ -876,6 +876,32 @@ test("svelte --stats --marketing adds the marketing section, its test and its ta
   expect(stats).not.toMatch(/from\(consent|consentTable|@schema/);
 });
 
+// #191: with --payments the stats installer adds the payments section and fills its anchors; without it none of it exists. The payments installer is unchanged.
+test("svelte --stats --payments adds the payments section to readStats, the no-person walk, the Overview and its own test; --stats alone has none of it", async () => {
+  const on = adminApp({ stats: true, payments: true });
+  await on.run();
+  const read = (f: string) => readFileSync(join(on.dir, f), "utf8");
+  for (const f of ["src/stats-payments.ts", "tests/stats-payments.test.ts"]) expect([f, existsSync(join(on.dir, f)), scaffoldOwned(f)]).toEqual([f, true, true]);
+  const stats = read("src/stats.ts");
+  for (const t of [
+    'import { PAYMENTS_KEYS, PAYMENTS_META, paymentsStats } from "./stats-payments";',
+    "    payments: await paymentsStats(now),\n    // zero-stack:stats-sections",
+    "for (const k of PAYMENTS_KEYS) KEYS.add(k);\n// zero-stack:stats-keys\n",
+    "const META = new Map([...PAYMENTS_META, ",
+  ])
+    expect([t, stats.includes(t)]).toEqual([t, true]);
+  expect(read("tests/stats.test.ts")).toContain('vi.mock("../src/stats-payments", ');
+  const page = read("pages/admin/overview.svelte");
+  for (const t of ["<caption>Billing</caption>", "Couldn't read prices from Stripe, so revenue is not shown.", "Revenue is at list prices", "  <!-- zero-stack:stats-tables -->"]) expect([t, page.includes(t)]).toEqual([t, true]);
+  expect(read("AGENTS.md")).toContain("list-price MRR");
+  const off = adminApp({ stats: true });
+  await off.run();
+  for (const f of ["src/stats-payments.ts", "tests/stats-payments.test.ts"]) expect([f, existsSync(join(off.dir, f))]).toEqual([f, false]);
+  expect(readFileSync(join(off.dir, "src/stats.ts"), "utf8")).not.toContain("payments");
+  expect(readFileSync(join(off.dir, "pages/admin/overview.svelte"), "utf8")).not.toContain("Billing");
+  expect(readFileSync(join(off.dir, "AGENTS.md"), "utf8")).not.toContain("list-price MRR");
+});
+
 // #190: the stats route's only credential is the secret. It and the modules it imports read no session, cookie or Origin.
 test("GET /api/stats imports only Void, its env and the stats modules, and no session, cookie or Origin is read on its path", () => {
   const code = (f: string) => readFileSync(join("template/stats/svelte", f), "utf8").replace(/\/\/.*$/gm, "");
@@ -883,7 +909,7 @@ test("GET /api/stats imports only Void, its env and the stats modules, and no se
   expect([...route.matchAll(/from "([^"]+)"/g)].map((m) => m[1])).toEqual(["void", "void/env", "../../src/stats", "../../src/stats-secret"]);
   expect(route).toMatch(/export const GET = /);
   expect(route).not.toMatch(/export const (POST|PUT|PATCH|DELETE)/);
-  for (const f of ["routes/api/stats.ts", "src/stats.ts", "src/stats-secret.ts"]) expect([f, code(f).match(/void\/auth|getUser|getSession|session|cookie|origin/i)?.[0] ?? null]).toEqual([f, null]);
+  for (const f of ["routes/api/stats.ts", "src/stats.ts", "src/stats-secret.ts", "../payments/src/stats-payments.ts"]) expect([f, code(f).match(/void\/auth|getUser|getSession|session|cookie|origin/i)?.[0] ?? null]).toEqual([f, null]);
 });
 
 test("each app's rate limit namespace is a positive integer string, the same for the same name and different across names", () => {

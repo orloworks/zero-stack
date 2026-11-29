@@ -53,7 +53,10 @@ const KEYS = new Set(["format", "zeroStack", "generatedAt", "users", "total", "v
 const META = new Map([["zeroStack", /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/], ["generatedAt", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/]]);
 
 export function personProblems(value: unknown, key = "report"): string[] {
-  if (value !== null && typeof value === "object")
+  // null is a number the app could not read (never a guess); it holds no person. A list's items are walked like any value.
+  if (value === null) return [];
+  if (Array.isArray(value)) return value.flatMap((v) => personProblems(v, `${key}[]`));
+  if (typeof value === "object")
     return Object.entries(value).flatMap(([k, v]) => [...(KEYS.has(k) ? [] : [`unknown key "${k}" in ${key}`]), ...personProblems(v, k)]);
   const shape = META.get(key);
   if (shape) return typeof value === "string" && shape.test(value) ? [] : [`${key} is not in its fixed shape: ${JSON.stringify(value)}`];

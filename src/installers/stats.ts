@@ -7,6 +7,7 @@ import { editFile, replaceAnchor } from "../anchor";
 import type { Config } from "../flags";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/stats/svelte");
+const paymentsHere = join(dirname(fileURLToPath(import.meta.url)), "../../template/stats/payments");
 const LAYOUT = "pages/admin/layout.svelte";
 const USERS = '    { href: "/admin", label: "Users" },\n';
 const CONFIG_OPEN = "export default defineConfig({\n";
@@ -18,13 +19,14 @@ export const rateLimitNamespace = (name: string): string => String((parseInt(cre
 // --stats on svelte (spec #188): the stats module (the users section; the payments and marketing sections fill its anchors), its test, the
 // Overview page and loader, and GET /api/stats with its secret helper and rate limit binding (Cloudflare's Rate Limiting, 30 per 60 s per IP,
 // declared through Void's `cloudflare:` pass-through). "Overview" goes first in the admin nav. It implies --admin, so it runs after installAdmin.
-export function installStats(dir: string, name: string, sections: Partial<Pick<Config, "marketing">> = {}): void {
+export function installStats(dir: string, name: string, sections: Partial<Pick<Config, "marketing" | "payments">> = {}): void {
   cpSync(here, dir, { recursive: true, force: false, errorOnExist: true });
   if (sections.marketing) installMarketingSection(dir);
   editFile(dir, "src/stats.ts", (s) => replaceAnchor(s, 'export const ZERO_STACK = "__ZERO_STACK__";', `export const ZERO_STACK = ${JSON.stringify(version)};`, "src/stats.ts"));
   editFile(dir, LAYOUT, (s) => replaceAnchor(s, USERS, `    { href: "/admin/overview", label: "Overview" },\n${USERS}`, LAYOUT));
   const limit = `  "cloudflare": { "ratelimits": [{ "name": "STATS_RATE_LIMIT", "namespace_id": ${JSON.stringify(rateLimitNamespace(name))}, "simple": { "limit": 30, "period": 60 } }] },\n`;
   editFile(dir, "void.config.ts", (s) => replaceAnchor(s, CONFIG_OPEN, CONFIG_OPEN + limit, "void.config.ts"));
+  if (sections.payments) installPaymentsSection(dir);
 }
 
 const SECTIONS = "    // zero-stack:stats-sections\n";
@@ -78,3 +80,65 @@ function installMarketingSection(dir: string): void {
   const mock = `vi.mock("../src/consent", () => ({ consentStats: async () => ({ lists: {}, subscribers: 0, unsubscribed30d: 0 }) })); // tested in tests/stats-marketing.test.ts\n`;
   editFile(dir, "tests/stats.test.ts", (s) => replaceAnchor(s, USERS_TEST_IMPORT, mock + USERS_TEST_IMPORT, "tests/stats.test.ts"));
 }
+// #191, with --payments: the payments section (src/stats-payments.ts and its test), in readStats, in the no-person walk (its keys, the declared plan
+// names and a currency's shape) and on the Overview.
+function installPaymentsSection(dir: string): void {
+  cpSync(paymentsHere, dir, { recursive: true, force: false, errorOnExist: true });
+  const STATS = "src/stats.ts";
+  const edits: [string, string][] = [
+    ['import type { SQL } from "void/db";\n', 'import type { SQL } from "void/db";\nimport { PAYMENTS_KEYS, PAYMENTS_META, paymentsStats } from "./stats-payments";\n'],
+    ["    // zero-stack:stats-sections", "    payments: await paymentsStats(now),\n    // zero-stack:stats-sections"],
+    ["// zero-stack:stats-keys\n", "for (const k of PAYMENTS_KEYS) KEYS.add(k);\n// zero-stack:stats-keys\n"],
+    ["const META = new Map([", "const META = new Map([...PAYMENTS_META, "],
+  ];
+  editFile(dir, STATS, (s) => edits.reduce((t, [anchor, to]) => replaceAnchor(t, anchor, to, STATS), s));
+  const TEST = "tests/stats.test.ts", IMPORT = 'const { FORMAT, personProblems, readStats } = await import("../src/stats");';
+  const stub = '// The payments section has its own test (tests/stats-payments.test.ts), with the subscription table and a fake Stripe.\nvi.mock("../src/stats-payments", () => ({ PAYMENTS_KEYS: [], PAYMENTS_META: [], paymentsStats: async () => undefined }));\n';
+  editFile(dir, TEST, (s) => replaceAnchor(s, IMPORT, stub + IMPORT, TEST));
+  const PAGE = "pages/admin/overview.svelte", TABLES = "  <!-- zero-stack:stats-tables -->";
+  editFile(dir, PAGE, (s) => replaceAnchor(s, TABLES, BILLING + TABLES, PAGE));
+}
+
+// The Billing tables and the MRR lines. Amounts are minor units; the currency's own digits turn them into money.
+const BILLING = `  {#if stats.payments}
+    <table>
+      <caption>Billing</caption>
+      <thead>
+        <tr>
+          <th scope="col">Plan</th>
+          <th scope="col">Active</th>
+          <th scope="col">Trialing</th>
+          <th scope="col">Past due</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#each Object.entries(stats.payments.plans) as [plan, n] (plan)}
+          <tr><td>{plan}</td><td>{n.active}</td><td>{n.trialing}</td><td>{n.pastDue}</td></tr>
+        {/each}
+      </tbody>
+    </table>
+    <table>
+      <caption>Subscriptions</caption>
+      <thead>
+        <tr>
+          <th scope="col">Count</th>
+          <th scope="col">Number</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td>On a trial</td><td>{stats.payments.trialing}</td></tr>
+        <tr><td>Past due</td><td>{stats.payments.pastDue}</td></tr>
+        <tr><td>Canceled in the last 30 days</td><td>{stats.payments.canceled30d}</td></tr>
+      </tbody>
+    </table>
+    {#if stats.payments.mrr}
+      {#each stats.payments.mrr as m (m.currency)}
+        {@const f = new Intl.NumberFormat("en-US", { style: "currency", currency: m.currency.toUpperCase() })}
+        <p>Monthly recurring revenue ({m.currency.toUpperCase()}): <data value={m.amount}>{f.format(m.amount / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2))}</data></p>
+      {/each}
+      <p>Revenue is at list prices: discounts, tax and per-subscription prices are not included, and trials are left out.</p>
+    {:else}
+      <p role="alert">Couldn't read prices from Stripe, so revenue is not shown.</p>
+    {/if}
+  {/if}
+`;
