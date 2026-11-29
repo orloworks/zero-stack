@@ -23,6 +23,9 @@ export const clackUi: Ui = {
     (guard<string>(await select<string>({ message, options: options.map((value) => ({ value, label: value })), initialValue: initial }))) as typeof initial,
 };
 
+// "Set up now?" defaults to yes, and a cancel there is a no: the app is already made, so init goes on to the handoff and exits 0.
+export const setupUi: Pick<Ui, "confirm"> = { confirm: async (message) => (await confirm({ message, initialValue: true })) === true };
+
 // Asks only for what flags left undefined; the result goes through validateFlags like flag-only input.
 export async function fillPrompts(
   input: Partial<FlagInput>,

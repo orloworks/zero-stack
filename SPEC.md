@@ -13,6 +13,7 @@ src/
   index.ts          # entry: preflight, flags/prompts, run pipeline
   flags.ts          # flag parsing + fail-fast validation
   prompts.ts        # @clack/prompts, fills the same config object
+  guided.ts         # guided init after the scaffold: "Set up now?", sign-in, connect, wizard, doctor, handoff
   pipeline.ts       # create-void run, installers, install, failure cleanup
   versions.ts       # pinned create-void / void / dep versions (hand-bumped)
   installers/       # tailwind, shadcn, zodRpc, auth, auth-ts (composes auth.ts), account-deletion,
@@ -146,6 +147,13 @@ search, Drizzle column modes for dates and booleans, `db.batch` is D1-only so ke
 | `--marketing` | bool | Svelte only, implies `--admin` and `--turnstile` (so `--email` and `--auth`). Mailing lists: join, confirm, leave, and deletion with the account, see below. No marketing mail is sent yet (spec #109, ticket #113) |
 | `--storage` | bool | Any framework, implies `--auth`. R2 per-user file routes and helper |
 | `--secrets` | `infisical` (the only value) | Any framework, implies `--auth`. `secrets:pull` / `secrets:push` against Infisical `dev`, see below |
+| `--yes` | bool | No prompts, even in a terminal: the same run as without one (the directory is then required) |
+
+Guided init (#174, `src/guided.ts`): in a terminal without `--yes`, after the scaffold the CLI asks "Set up now?" (default yes). Yes runs the
+Cloudflare sign-in, then every step marked `beforeWizard` in `STEPS` (only connect), each skipped when its verify passes, then
+`scripts/setup-wizard.sh` with the terminal attached, then `scripts/doctor.sh`, and prints the agent handoff built from doctor's results. A
+step that fails or is stopped (Ctrl-C) skips to doctor; a cancel or no goes straight to the handoff. Init exits 0 either way. Gate:
+`scripts/gate/checks/guided.ts` (matrix entry `svelte-guided`) answers no in a pseudo-terminal.
 
 Starter is fixed to sqlite (D1). The add-ons are the wave 1 and 1b flags; each CLI flag has a
 matching prompt. `--auth` on react, vue and solid is unchanged from v0.1.x (D34) except the shared rate limit: the

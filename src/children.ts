@@ -7,7 +7,7 @@ let down = false;
 
 export function spawnTracked<In extends Bun.SpawnOptions.Writable = "ignore", Out extends Bun.SpawnOptions.Readable = "pipe", Err extends Bun.SpawnOptions.Readable = "inherit">(
   cmd: string[],
-  opts: Bun.SpawnOptions.OptionsObject<In, Out, Err> = {},
+  opts: Bun.SpawnOptions.SpawnOptions<In, Out, Err> = {}, // Bun.spawn's own options (a PTY included)
 ): Subprocess<In, Out, Err> {
   const p = Bun.spawn(cmd, { ...opts, detached: true });
   children.add(p);

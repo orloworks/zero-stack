@@ -14,6 +14,7 @@ import { allowlistChecks } from "./gate/checks/allowlist";
 import { authChecks, writeAuthFixtures } from "./gate/checks/auth";
 import { firstDevChecks } from "./gate/checks/first-dev";
 import { formsChecks } from "./gate/checks/forms";
+import { guidedGate } from "./gate/checks/guided";
 import { marketingChecks } from "./gate/checks/marketing";
 import { paymentsChecks } from "./gate/checks/payments";
 import { secretsChecks } from "./gate/checks/secrets";
@@ -47,6 +48,8 @@ try {
   const ctx: Ctx = { config, app, root, name, vp, argv, h: createHarness({ app, vp, turnstile: !!config.turnstile, inviteOnly: !!config.inviteOnly, admin: !!config.admin }), step };
   if (hasSeq(["--baseline"])) { // gate-only flag (matrix entry svelte-upgrade-baseline): the baseline is scaffolded by its own code, not this tree's
     await baselineGate(ctx);
+  } else if (hasSeq(["--guided"])) { // gate-only flag (matrix entry svelte-guided): the CLI in a pseudo-terminal, "Set up now?" answered no
+    await guidedGate(ctx);
   } else {
     // One retry when create-void's own install fails (better-sqlite3 or esbuild install scripts die under load); scaffold deletes the half-made app first.
     await scaffold(config, app).catch((e: Error) => {
