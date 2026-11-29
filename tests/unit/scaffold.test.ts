@@ -1,4 +1,4 @@
-import { ADMIN_TEST_DEV_DEPS } from "../../src/versions";
+import { ADMIN_TEST_DEV_DEPS, SVELTE_CHECK } from "../../src/versions";
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync, chmodSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -67,6 +67,20 @@ test("adds verify, test, db:reset, the route test and a fenced AGENTS.md line", 
   expect(pkg.scripts.test).toBe("vp test");
   expect(existsSync(join(dir, "tests/hello.test.ts"))).toBe(true);
   expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toMatch(/<!-- zero-stack:verify -->[^]*verify[^]*<!-- \/zero-stack:verify -->/);
+});
+
+// #178: tsc skips .svelte files, so svelte apps type-check with svelte-check, which needs TypeScript 6 and Void's .ts-extension imports allowed.
+test("svelte verify runs svelte-check on TypeScript 6; react keeps tsc", async () => {
+  const svelte = storageApp({ framework: "svelte" });
+  await svelte.run();
+  const pkg = JSON.parse(readFileSync(join(svelte.dir, "package.json"), "utf8"));
+  expect(pkg.scripts.verify).toBe("void prepare && vp check && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && vp build && vp test");
+  expect(pkg.devDependencies).toMatchObject({ "svelte-check": SVELTE_CHECK.svelteCheck, typescript: SVELTE_CHECK.typescript });
+  expect(JSON.parse(readFileSync(join(svelte.dir, "tsconfig.json"), "utf8")).compilerOptions).toMatchObject({ allowImportingTsExtensions: true, noEmit: true });
+  const react = storageApp({});
+  await react.run();
+  expect(JSON.parse(readFileSync(join(react.dir, "package.json"), "utf8")).devDependencies["svelte-check"]).toBeUndefined();
+  expect(JSON.parse(readFileSync(join(react.dir, "tsconfig.json"), "utf8")).compilerOptions.noEmit).toBeUndefined();
 });
 
 test("a missing AGENTS.md anchor is a hard error and leaves no directory", async () => {

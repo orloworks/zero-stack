@@ -3,6 +3,10 @@ import { CHECK_INBOX, findList, LISTS, parseJoin, requestAgain, requestJoin } fr
 import { afterResponse } from "./lib/after-response";
 import { turnstileSecret } from "./turnstile-guard";
 import { verifyTurnstile } from "./turnstile-verify";
+import type { ListDecl } from "./lib/consent-core";
+
+// LISTS is `as const`: read as any number of lists, so an emptied list still type-checks.
+const lists: readonly ListDecl[] = LISTS;
 
 // The two requests that mail a confirmation, each shared by its page action and its /api/lists route, so both follow the same consent rules.
 type Ctx = { req: { url: string }; executionCtx: { waitUntil(p: Promise<unknown>): void } };
@@ -13,7 +17,7 @@ export type ListAnswer = { ok: boolean; message: string };
 export async function subscribeRequest(c: Ctx, f: Record<string, string>, captcha?: string): Promise<ListAnswer> {
   const token = captcha ?? f["cf-turnstile-response"] ?? "";
   if (!(await verifyTurnstile(token, turnstileSecret(env.TURNSTILE_SECRET_KEY, env.BETTER_AUTH_URL)))) return { ok: false, message: "The verification check failed. Reload the page and try again." };
-  const join = parseJoin(f.email, f.list ?? LISTS[0]?.name);
+  const join = parseJoin(f.email, f.list ?? lists[0]?.name);
   if (join === "bad-email") return { ok: false, message: "Enter a valid email address." };
   if (join === "bad-list") return { ok: false, message: "That list doesn't exist." };
   afterResponse(c, requestJoin(join.email, join.list.name, { origin: new URL(c.req.url).origin, page: "/subscribe" }), "subscribe confirmation mail");

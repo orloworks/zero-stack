@@ -471,7 +471,9 @@ dependency-free `scripts/secrets.ts` (`node:` APIs only) and adds `secrets:pull`
 
 ## Generated app
 
-Scripts: `verify` (`void prepare && vp check && tsc --noEmit && vp build && vp test`), `test`,
+Scripts: `verify` (`void prepare && vp check && tsc --noEmit && vp build && vp test`; svelte apps run
+`svelte-check --tsconfig ./tsconfig.json --fail-on-warnings` in place of `tsc --noEmit`, so `.svelte` files are type-checked too, on TypeScript 6 because
+svelte-check 4.7 refuses 7 alone, with `allowImportingTsExtensions` and `noEmit` in `tsconfig.json` for `@void/svelte`'s source), `test`,
 `db:reset` (`void db reset --yes`), `doctor` (`bash scripts/doctor.sh`, see Setup guide). Ships one `vi.mock`-based route test (Void tests run
 in Node; bindings are unavailable). `AGENTS.md` tells agents to run `verify` before
 finishing. No wrangler files, ever (Void migrates a root `wrangler.jsonc` itself).
