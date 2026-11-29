@@ -204,6 +204,22 @@ test("svelte AGENTS.md gets the Keep SQL Postgres-ready section; react, vue and 
   for (const f of ["react", "vue", "solid"] as const) expect(await text(f)).not.toContain("Postgres-ready");
 });
 
+test("svelte apps get the .dev test-route rule and the example route; react, vue and solid get neither (#167)", async () => {
+  const app = async (framework: "svelte" | "react" | "vue" | "solid") => {
+    const dir = join(tmp(), "app");
+    await scaffold({ name: "app", framework, tailwind: false, shadcn: false, zodRpc: false, auth: false }, dir, fake(dir));
+    return { text: readFileSync(join(dir, "AGENTS.md"), "utf8"), route: existsSync(join(dir, "routes/api/test/ping.dev.ts")) };
+  };
+  const svelte = await app("svelte");
+  expect(svelte.text).toContain("Any route that exists only for tests is a `*.dev.ts` route under `routes/` (for example `routes/api/test/<name>.dev.ts`). Never gate one on a runtime env check, and never put one in `middleware/`, `crons/` or `queues/`, which ignore the suffix.");
+  expect(svelte.route).toBe(true);
+  for (const f of ["react", "vue", "solid"] as const) {
+    const other = await app(f);
+    expect(other.text).not.toContain("Test-only routes");
+    expect(other.route).toBe(false);
+  }
+});
+
 test("a svelte app with auth documents signedIn(); one without auth does not (#132)", async () => {
   const { writeAgentFiles } = await import("../../src/agent-files");
   const text = async (auth: boolean) => {

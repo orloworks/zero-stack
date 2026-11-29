@@ -129,6 +129,15 @@ React, vue and solid get no note (their output is unchanged). Reporting the asse
 search, Drizzle column modes for dates and booleans, `db.batch` is D1-only so keep each atomic write in one function, and the move itself per Void 1.11.0 (`database: 'pg'`, `void/schema-pg`,
 `void db connect --provider neon`, regenerated migrations, data copied by hand). A `--database pg` flag and a proven conversion are not planned.
 
+### Test-only routes are `.dev` routes (svelte; #167)
+
+Void 1.12 (`guide/server-routing.md`): "`.dev` routes run only in development", and a resource only they use is not provisioned for production. `AGENTS.md` of every svelte app has a
+"Test-only routes" section: a route that exists only for tests is a `*.dev.ts` route under `routes/` (for example `routes/api/test/<name>.dev.ts`), never a runtime env check, and never in
+`middleware/`, `crons/` or `queues/`, which ignore the suffix. The ticket's `routes/api/__test/` is not used: Void ignores every path segment that starts with `_`
+(`reference/structure.md`), so such a route 404s even in dev; AGENTS.md says so. Every svelte app gets the app-owned example `routes/api/test/ping.dev.ts` (`GET /api/test/ping`, `{ ok: true }`). The gate,
+in every svelte permutation that builds: the route answers 200 `{"ok":true}` on `vp dev`, and after `vp build` no file under `dist/` contains `/api/test/ping` and `dist/ssr/.vite/manifest.json`
+lists `routes/` modules but none under `routes/api/test/`. React, vue and solid get neither (their output is frozen at v0.1).
+
 ## Flags
 
 | Flag | Values | Notes |

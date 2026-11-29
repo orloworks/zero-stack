@@ -70,6 +70,8 @@ function addAppScripts(targetDir: string, config: Config): void {
   appendFileSync(agents, VERIFY_BLOCK);
   const template = join(dirname(fileURLToPath(import.meta.url)), "../template");
   cpSync(join(template, "tests"), join(targetDir, "tests"), { recursive: true });
+  // #167: the example test-only route (react, vue and solid stay as v0.1).
+  if (config.framework === "svelte") cpSync(join(template, "test-routes"), join(targetDir, "routes"), { recursive: true });
   if (config.secrets) {
     cpSync(join(template, "secrets/scripts"), join(targetDir, "scripts"), { recursive: true });
     // create-void's tsconfig `include` lists directories, so `tsc --noEmit` (verify) skips scripts/ unless it is added.
