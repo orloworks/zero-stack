@@ -570,7 +570,7 @@ The tracer for stats: the counts an app reports about itself, never about a pers
   `subscribers` is distinct addresses with a confirmed consent on a declared list; `unsubscribed30d` is consent rows withdrawn in the last 30 days; a pending row past its link's lifetime counts until
   the purge removes it. The stats installer copies `tests/stats-marketing.test.ts` and fills the `stats-sections`, `stats-keys` (the walk takes the fixed keys and the declared list names) and
   `stats-tables` anchors (a Mailing lists table and a Subscribers table on the Overview); the marketing installer is unchanged. Generated tests: each count and the 30-day edge, a declared empty
-  list, an undeclared list ignored, no write, and no address, unsubscribe or confirm token in the report. Gate (`svelte-stats-marketing` and `svelte-all`): a subscribe, a confirm and an
+  list, an undeclared list ignored, no write, and no address, unsubscribe or confirm token in the report. Gate (`svelte-stats`, now with `--marketing`, and `svelte-all`): a subscribe, a confirm and an
   unsubscribe each move the counts by one, the same over the route and on the Overview.
 
 ## Setup guide
