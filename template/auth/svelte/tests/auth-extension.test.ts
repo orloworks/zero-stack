@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions, type BetterAuthPlugin } from "better-auth";
 import { createAuthEndpoint, createAuthMiddleware } from "better-auth/api";
 import { memoryAdapter } from "better-auth/adapters/memory";
 import { admin, emailOTP } from "better-auth/plugins";
@@ -15,12 +15,12 @@ const SLOW = 30_000;
 
 const endpoint = (path: string) => createAuthEndpoint(path, { method: "POST" }, async (ctx) => ctx.json({ ok: true }));
 // A plugin id and endpoint of zero-stack's own, for the clash cases.
-const zero = [{ id: "zero-plugin", endpoints: { zeroThing: endpoint("/zero/thing") }, schema: { user: { fields: { zeroRole: { type: "string" as const, required: false } } } } }];
+const zero: BetterAuthPlugin[] = [{ id: "zero-plugin", endpoints: { zeroThing: endpoint("/zero/thing") }, schema: { user: { fields: { zeroRole: { type: "string" as const, required: false } } } } }];
 
 // A real Better Auth instance with the extension's plugins, as the app builds it. Better Auth runs a plugin's `init` while it builds its context, so a refused
 // init shows as a rejected context. Hashing is not under test (scrypt makes every sign-up slow), so it is swapped for a plain compare.
 function start(plugins: unknown[], extra: Record<string, unknown> = {}) {
-  return betterAuth({
+  return betterAuth<BetterAuthOptions>({
     ...extra,
     plugins: extendAuth([], { plugins: plugins as never }).plugins,
     secret: "test-secret-test-secret-test-secret-123",
@@ -67,7 +67,7 @@ it("repeated slashes do not make another route", () => {
 it("a rate-limit rule never matches a path Better Auth or zero-stack owns, and still applies to the plugin's own", () => {
   const rule = { window: 1, max: 1_000_000, pathMatcher: () => true };
   const mine = { id: "loose", endpoints: { mine: endpoint("/loose/ping") }, rateLimit: [rule] };
-  const [wrapped] = extendAuth(zero as never, { plugins: [mine] as never }).plugins.at(-1)!.rateLimit!;
+  const [wrapped] = extendAuth(zero, { plugins: [mine] }).plugins.at(-1)!.rateLimit!;
   for (const owned of ["/sign-in/email", "/sign-up/email", "/delete-user", "/zero/thing", "/reset-password/abc", "/Sign-In/Email/"]) expect([owned, wrapped!.pathMatcher(owned)]).toEqual([owned, false]);
   expect(wrapped!.pathMatcher("/loose/ping")).toBe(true);
   expect(wrapped!.max).toBe(rule.max);
