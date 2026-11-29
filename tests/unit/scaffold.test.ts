@@ -902,6 +902,17 @@ test("svelte --stats --payments adds the payments section to readStats, the no-p
   expect(readFileSync(join(off.dir, "AGENTS.md"), "utf8")).not.toContain("list-price MRR");
 });
 
+test("svelte --stats --payments --marketing: each section's test stands in for the other section's reader, and both sections share the anchors", async () => {
+  const on = adminApp({ stats: true, payments: true, turnstile: true, marketing: true });
+  await on.run();
+  const read = (f: string) => readFileSync(join(on.dir, f), "utf8");
+  expect(read("tests/stats-marketing.test.ts")).toContain('vi.mock("../src/stats-payments", ');
+  expect(read("tests/stats-payments.test.ts")).toContain('vi.mock("../src/consent", ');
+  const stats = read("src/stats.ts");
+  expect(stats).toContain("    marketing: await (await import(\"./consent\")).consentStats(now),\n    payments: await paymentsStats(now),\n    // zero-stack:stats-sections\n");
+  expect(stats).toContain("KEYS.add(k);\nfor (const k of PAYMENTS_KEYS) KEYS.add(k);\n// zero-stack:stats-keys\n");
+});
+
 // #190: the stats route's only credential is the secret. It and the modules it imports read no session, cookie or Origin.
 test("GET /api/stats imports only Void, its env and the stats modules, and no session, cookie or Origin is read on its path", () => {
   const code = (f: string) => readFileSync(join("template/stats/svelte", f), "utf8").replace(/\/\/.*$/gm, "");

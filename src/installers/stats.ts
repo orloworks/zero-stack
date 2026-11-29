@@ -26,7 +26,7 @@ export function installStats(dir: string, name: string, sections: Partial<Pick<C
   editFile(dir, LAYOUT, (s) => replaceAnchor(s, USERS, `    { href: "/admin/overview", label: "Overview" },\n${USERS}`, LAYOUT));
   const limit = `  "cloudflare": { "ratelimits": [{ "name": "STATS_RATE_LIMIT", "namespace_id": ${JSON.stringify(rateLimitNamespace(name))}, "simple": { "limit": 30, "period": 60 } }] },\n`;
   editFile(dir, "void.config.ts", (s) => replaceAnchor(s, CONFIG_OPEN, CONFIG_OPEN + limit, "void.config.ts"));
-  if (sections.payments) installPaymentsSection(dir);
+  if (sections.payments) installPaymentsSection(dir, !!sections.marketing);
 }
 
 const SECTIONS = "    // zero-stack:stats-sections\n";
@@ -82,7 +82,7 @@ function installMarketingSection(dir: string): void {
 }
 // #191, with --payments: the payments section (src/stats-payments.ts and its test), in readStats, in the no-person walk (its keys, the declared plan
 // names and a currency's shape) and on the Overview.
-function installPaymentsSection(dir: string): void {
+function installPaymentsSection(dir: string, marketing: boolean): void {
   cpSync(paymentsHere, dir, { recursive: true, force: false, errorOnExist: true });
   const STATS = "src/stats.ts";
   const edits: [string, string][] = [
@@ -95,6 +95,14 @@ function installPaymentsSection(dir: string): void {
   const TEST = "tests/stats.test.ts", IMPORT = 'const { FORMAT, personProblems, readStats } = await import("../src/stats");';
   const stub = '// The payments section has its own test (tests/stats-payments.test.ts), with the subscription table and a fake Stripe.\nvi.mock("../src/stats-payments", () => ({ PAYMENTS_KEYS: [], PAYMENTS_META: [], paymentsStats: async () => undefined }));\n';
   editFile(dir, TEST, (s) => replaceAnchor(s, IMPORT, stub + IMPORT, TEST));
+  // With both sections each section's test seeds only its own tables, so it stands in for the other section's reader.
+  if (marketing) {
+    const M = "tests/stats-marketing.test.ts", M_IMPORT = 'const { consentStats } = await import("../src/consent");';
+    editFile(dir, M, (s) => replaceAnchor(s, M_IMPORT, stub + M_IMPORT, M));
+    const P = "tests/stats-payments.test.ts", P_IMPORT = 'const { paymentsStats } = await import("../src/stats-payments");';
+    const consent = '// The marketing section has its own test (tests/stats-marketing.test.ts), with the consent tables.\nvi.mock("../src/consent", () => ({ consentStats: async () => ({ lists: {}, subscribers: 0, unsubscribed30d: 0 }) }));\n';
+    editFile(dir, P, (s) => replaceAnchor(s, P_IMPORT, consent + P_IMPORT, P));
+  }
   const PAGE = "pages/admin/overview.svelte", TABLES = "  <!-- zero-stack:stats-tables -->";
   editFile(dir, PAGE, (s) => replaceAnchor(s, TABLES, BILLING + TABLES, PAGE));
 }
