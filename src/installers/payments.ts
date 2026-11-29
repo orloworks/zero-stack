@@ -26,11 +26,11 @@ export function installPayments(dir: string, config: Pick<Config, "admin">): voi
   editFile(dir, ACCOUNT, (s) => replaceAnchor(s, "    <p>Signed in as {user.email}</p>\n", '    <p>Signed in as {user.email}</p>\n    <p><Link href="/billing">Billing</Link></p>\n', ACCOUNT));
   // The Terms draft's price slot (#141): the plans' prices from the plan list, never from Stripe.
   editFile(dir, TERMS, (s) => {
-    s = replaceAnchor(s, '  import { CONTROLLER } from "../src/app/legal";\n', '  import { CONTROLLER } from "../src/app/legal";\n  import { displayPrice, PLANS } from "../src/plans";\n', TERMS);
+    s = replaceAnchor(s, '  import { CONTROLLER } from "../src/app/legal";\n', '  import { CONTROLLER } from "../src/app/legal";\n  import { displayPrice, type Plan, PLANS } from "../src/plans";\n\n  // Typed, not inferred: with the app\'s plan list emptied, PLANS alone is never[].\n  const plans: readonly Plan[] = PLANS;\n', TERMS);
     return replaceAnchor(s, "  <!-- zero-stack:terms-fees -->\n", `
   <h2>Fees</h2>
   <ul>
-    {#each PLANS as plan (plan.name)}<li>{plan.label}: {displayPrice(plan)}</li>{/each}
+    {#each plans as plan (plan.name)}<li>{plan.label}: {displayPrice(plan)}</li>{/each}
   </ul>
   <p>[To be written by the owner.]</p>
 `, TERMS);
