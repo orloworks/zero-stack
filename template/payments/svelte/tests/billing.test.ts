@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { billingView, type SubscriptionRow } from "../src/lib/billing-view";
-import { lookupKeys, stripePlans } from "../src/plans";
+import { displayPrice, lookupKeys, stripePlans } from "../src/plans";
 import { stripeClient, stripeConfigured } from "../src/stripe";
 
 // Tests run in Node without Worker bindings: the session is a stand-in and the database is an in-memory SQLite behind the same drizzle calls.
@@ -54,6 +54,18 @@ const row = (r: Partial<SubscriptionRow>): SubscriptionRow => ({ plan: "pro", st
 it("the plan helpers: unique lookup keys, and the plugin's shape", () => {
   expect(new Set(lookupKeys()).size).toBe(lookupKeys().length);
   expect(stripePlans()[0]).toMatchObject({ name: "pro", lookupKey: "pro_monthly" });
+});
+
+it("displayPrice reads the plan alone and makes no network call, so a page showing prices renders while Stripe is unreachable", () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in displayPrice"));
+  try {
+    const plan = (currency: string, amount: number) => ({ name: "x", label: "X", currency, monthly: { lookupKey: "x_monthly", amount } });
+    expect(displayPrice(plan("usd", 1000))).toBe("$10.00 / month");
+    expect(displayPrice(plan("jpy", 500))).toBe("¥500 / month"); // no minor unit: the amount is whole yen
+    expect(fetchSpy).not.toHaveBeenCalled();
+  } finally {
+    fetchSpy.mockRestore();
+  }
 });
 
 it("billingView: what the Billing page shows for each status", () => {

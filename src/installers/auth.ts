@@ -12,6 +12,7 @@ import { installAccountDeletion } from "./account-deletion";
 import { installEmail } from "./email";
 import { installTurnstile } from "./turnstile";
 import { installInviteOnly } from "./invite-only";
+import { installLegal } from "../privacy";
 
 export const authEnv = (config: Pick<Config, "turnstile" | "inviteOnly" | "admin" | "payments" | "stats">): string =>
   `BETTER_AUTH_SECRET=${randomBytes(32).toString("base64url")}\nBETTER_AUTH_URL=http://localhost:5173\n${config.turnstile ? "TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA\n" : ""}${config.inviteOnly ? "SIGNUP_ALLOWLIST=@example.com\n" : ""}${config.admin ? "ADMIN_EMAILS=@example.com\n" : ""}${config.payments ? "STRIPE_SECRET_KEY=sk_test_placeholder\nSTRIPE_WEBHOOK_SECRET=whsec_placeholder\n" : ""}${config.stats ? `STATS_SECRET=${randomBytes(32).toString("hex")}\n` : ""}`;
@@ -40,6 +41,7 @@ export function installAuth(dir: string, config: Config): void {
   cpSync(join(slice, "pages"), join(dir, "pages"), { recursive: true });
   // The auth extension (src/app/auth.ts, app-owned), its guards and their tests: svelte only.
   if (framework === "svelte") for (const d of ["src", "tests"]) cpSync(join(slice, d), join(dir, d), { recursive: true });
+  if (framework === "svelte") installLegal(dir, config); // the /privacy and /terms drafts (#141)
   // tests/signed-in.ts imports these directly; declared so a plain --auth app does not rely on Void's dependencies being hoisted.
   if (framework === "svelte") editJson(dir, "package.json", (pkg) => { Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS, SQLITE_TYPES); });
   // Wherever a user can be deleted (#140): the app's deleteUserData (src/app/user-data.ts, app-owned), the wrapper both paths call, and its test.
