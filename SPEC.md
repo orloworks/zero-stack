@@ -480,7 +480,7 @@ finishing. No wrangler files, ever (Void migrates a root `wrangler.jsonc` itself
 
 The tracer for marketing mail: a person with no account joins a list, confirms from their inbox, and leaves again, and deleting an account takes its subscriber with it.
 **No marketing mail is sent**: the only mail is the one plain-text confirmation, through the transactional sender (`send()` in `src/mail.ts`, which stays for sign-in mail
-and this). Marketing mail never goes through it (ADR 0003). The marketing sender, templates, campaigns, the Account page tick, the sign-up checkbox, the admin Subscribers
+and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates, campaigns, the Account page tick, the sign-up checkbox, the admin Subscribers
 page and posting the form from another site are later tickets.
 
 - **Lists** are declared in `src/app/lists.ts` (app-owned, data only; type-only imports): `LISTS`, each `{ name, label, description }`, shipping `newsletter`. `src/consent.ts` (scaffold-owned) imports and
