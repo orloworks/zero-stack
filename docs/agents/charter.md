@@ -20,9 +20,10 @@ The owner's recorded voice for unattended planning (`/autopilot plan --auto` and
   - Central monitoring (#123): a read-only stats route in every app (counts and monthly recurring revenue, never names, emails or ids) behind a per-app secret, an Overview page in the app's own admin, and later a separate small app that polls them all. Planned after the seam.
   - Installable web app with push, `--pwa` (#90), starting with its pass/fail push test.
   - Mobile app with Capacitor, `--mobile` (#79), after #90.
+  - Guided init and npm distribution (owner, 2026-11-28): `bun create zero-stack` runs the flag prompts, the scaffold, the human-only setup steps, `doctor` and an agent handoff. It's published as `create-zero-stack`. Built after #144 and #169.
 - **Won't (until a real app asks)**
   - One-off purchases (#83), Stripe Connect (#68), referrals and affiliates (#17, #18, #19), API-only scaffold (#21), workspace scaffolding (#22).
-  - Social or passwordless sign-in for accounts; importing subscribers from a file; an email rendering library; publishing the scaffold's machinery as a package.
+  - Social or passwordless sign-in for accounts; importing subscribers from a file; an email rendering library; publishing the scaffold's machinery as a package (the CLI itself is published as `create-zero-stack`).
   - New work for React, Vue or Solid: they stay frozen at v0.1.
 
 ## Users and jobs
@@ -54,7 +55,7 @@ Ranked; ties go to the more reversible option.
 
 ## Constraints
 
-- Stack: bun, Void on Cloudflare (no wrangler files), Better Auth, D1, R2, Infisical for secrets. A new runtime dependency is a human-tier decision.
+- Stack: bun, Void on Cloudflare (no wrangler files), Better Auth, D1, R2. Infisical for secrets, optional in generated apps (`--secrets infisical`). zero-stack keeps no credential store of its own (ADR 0003). A new runtime dependency is a human-tier decision.
 - No new paid services without the owner. Stripe sandbox only in tests and dev.
 - Cloudflare's email service is transactional only: sign-up, reset, invite and list-confirmation mail may use it; marketing mail needs a provider the owner picks (#110).
 - Marketing mail follows the legal minimums: provable opt-in consent, a postal address in every message, a working unsubscribe link and the one-click unsubscribe header.
@@ -73,7 +74,7 @@ Everything under Won't; hosted services run by zero-stack; in-app purchase; team
 
 ## Autonomy
 
-- **agent:** naming, file layout, copy, test shape, a library already in the stack, gate and matrix changes that keep coverage, fixes for `dogfood` bugs that change no data model.
+- **agent:** naming, file layout, copy, test shape, a library already in the stack, gate and matrix changes that keep coverage, fixes for `dogfood` bugs that change no data model; in a generated app after the agent handoff, the first deploy of a brand-new app with no users to the owner's own Cloudflare account (owner, 2026-11-28). Every later deploy, live Stripe, real sends and custom domains stay human.
 - **panel:** new seams, data model and migrations in generated apps, a core user flow, ticket slicing, what a flag includes, which files are app-owned.
 - **human:** a new runtime dependency or paid vendor (the marketing mail provider is one; the owner picks it from a comparison that includes AhaSend); pricing; anything that reaches real customers, including the first real send of any campaign; the real deploy and everything in the dogfood app's repo; entering or changing any secret; live Stripe; app-store submissions; lifting a Won't.
 - **merges (owner, 2026-11-24):** a PR that touches payments, the auth model, secrets handling or email consent merges without asking when all of these hold on its current head: the full matrix is green, the independent review is clean, and `/cso` is clean. The owner is told afterwards. If any of the three is missing or not clean, it waits.
