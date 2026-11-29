@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { Link, useForm } from "@void/svelte";
   import type { Props } from "./sign-in.server";
 
@@ -12,6 +12,10 @@
   const message = $derived(failed || form.error ? "Something went wrong. Check your connection and try again." : error ? error.message || "Sign in failed" : "");
   const invalid = $derived(!failed && !form.error && !!error); // aria-invalid only for server-rejected input, not network failures
 
+  // A refusal re-renders this page in place; success redirects away from it, which unmounts it.
+  let left = false;
+  onMount(() => () => (left = true));
+
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     failed = false;
@@ -20,9 +24,9 @@
     } catch {
       failed = true;
     }
-    // Signed in: the action redirected to /. Load it as a new document so the whole page starts from the new session.
-    if (location.pathname === "/") return location.reload();
-    await tick();
+    await tick(); // post() awaits the router's visit, which swaps the page store and commits the URL before resolving; tick() renders that swap
+    // Signed in: load where the action sent us as a new document, so the whole page starts from the new session.
+    if (left) return location.reload();
     alertEl?.focus();
   }
 </script>
