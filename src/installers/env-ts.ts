@@ -21,10 +21,13 @@ const ADMIN: EnvPart = { keys: ['ADMIN_EMAILS: string().default(""),'] };
 // tests only (a fake Stripe); src/stripe.ts refuses it unless it points at localhost.
 const PAYMENTS: EnvPart = { keys: ["STRIPE_SECRET_KEY: string(),", "STRIPE_WEBHOOK_SECRET: string(),", "STRIPE_API_URL: string().optional(),"] };
 
+// Optional with an empty default: unset, empty or under 32 characters, GET /api/stats answers 404 to everyone, and the app keeps serving.
+const STATS: EnvPart = { keys: ['STATS_SECRET: string().default(""),'] };
+
 export const renderEnvTs = (parts: EnvPart[]): string | null =>
   parts.some((p) => p.keys.length)
     ? `import { defineEnv, string } from "void/env";\n\n${parts.map((p) => p.comment ?? "").join("")}export default defineEnv({\n${parts.flatMap((p) => p.keys).map((k) => `  ${k}\n`).join("")}});\n`
     : null;
 
 // The root env.ts, written whole from the enabled features (one owner; no feature copies an env.ts). null = no feature declares a key.
-export const composeEnvTs = (config: Config): string | null => renderEnvTs([...(config.turnstile ? [TURNSTILE] : []), ...(config.inviteOnly ? [config.admin ? INVITE_ONLY_ADMIN : INVITE_ONLY] : []), ...(config.admin ? [ADMIN] : []), ...(config.payments ? [PAYMENTS] : [])]);
+export const composeEnvTs = (config: Config): string | null => renderEnvTs([...(config.turnstile ? [TURNSTILE] : []), ...(config.inviteOnly ? [config.admin ? INVITE_ONLY_ADMIN : INVITE_ONLY] : []), ...(config.admin ? [ADMIN] : []), ...(config.payments ? [PAYMENTS] : []), ...(config.stats ? [STATS] : [])]);

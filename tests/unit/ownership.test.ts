@@ -11,7 +11,7 @@ const OWNED = [
   "pages/admin/admin.css", "pages/admin/audit.server.ts", "pages/admin/audit.svelte", "pages/admin/features.svelte", "pages/admin/index.svelte",
   "pages/admin/invites.svelte", "pages/admin/settings.server.ts", "pages/admin/users/[id].server.ts", "pages/admin/users/[id].svelte",
   "routes/admin/users.ts", "routes/api/admin/features/[feature].ts", "routes/api/admin/invites.ts", "routes/api/admin/users/[id]/sessions/[sessionId]/revoke.ts",
-  "routes/api/files/[name].ts", "scripts/doctor.sh", "scripts/secrets.ts", "scripts/setup-wizard.sh", "scripts/stripe-seed.ts",
+  "routes/api/files/[name].ts", "routes/api/stats.ts", "src/stats-secret.ts", "scripts/doctor.sh", "scripts/secrets.ts", "scripts/setup-wizard.sh", "scripts/stripe-seed.ts",
   "routes/api/lists/subscribe.ts", "db/schema/marketing.ts", "src/consent.ts", "src/lib/consent-core.ts", "tests/consent-db.test.ts",
   "src/access.ts", "src/admin.ts", "src/auth-extension.ts", "src/billing.ts", "src/lib/admin-action.ts", "src/lib/turnstile.ts", "src/mail.ts", "src/onboarding.ts", "src/rpc.ts", "src/settings.ts",
   "tests/access.test.ts", "tests/auth-extension.test.ts", "tests/signed-in.ts", "tests/signed-in.test.ts", "tests/hello.test.ts", "tests/onboarding.test.ts",

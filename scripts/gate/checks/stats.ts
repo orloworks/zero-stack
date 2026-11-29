@@ -1,5 +1,6 @@
 // Module 6c: --stats (#189): who reaches the admin Overview, and that its numbers match the gate's own count of the user rows, before and after the gate
-// adds users on each side of the 7- and 30-day windows.
+// adds users on each side of the 7- and 30-day windows. #190: GET /api/stats is Void's own 404 without the right Bearer secret and while STATS_SECRET is
+// empty, 200 and no-store with it, passes the app's own no-person walk, and is 429 over its rate limit. The dev secret is read from .env, never printed.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Ctx, GATE_PW } from "../shared";
@@ -68,6 +69,46 @@ export async function statsChecks(ctx: Ctx): Promise<void> {
     const delta = Object.fromEntries(Object.keys(LABELS).map((k) => [k, after[k as keyof Counts] - before[k as keyof Counts]]));
     same(delta as Counts, { total: 4, verified: 2, new7d: 1, new30d: 2, signedIn7d: 1, signedIn30d: 2, banned: 1 }, "the seeded users' change");
     console.log(`gate: stats Overview 404 signed out and for a non-admin, 200 for an admin, first in the nav; its numbers match the user rows before and after seeding (${JSON.stringify(after)})`);
+
+    // ---- GET /api/stats (#190) ----
+    const secret = /^STATS_SECRET=(.*)$/m.exec(original)?.[1] ?? "";
+    check(/^[0-9a-f]{64}$/.test(secret), "the scaffolded .env has no 64-hex STATS_SECRET");
+    const api = (authorization: string | null, base = b) => h.request("/api/stats", { base, origin: "none", headers: authorization === null ? {} : { authorization } });
+    const missing = await h.request(`/api/stats-missing-${ts}`, { base: b, origin: "none" });
+    const notFound = { status: missing.status, body: await missing.text() };
+    check(notFound.status === 404, `a path that does not exist was ${notFound.status}, not 404`);
+    const flipped = (secret[0] === "a" ? "b" : "a") + secret.slice(1);
+    for (const [what, auth] of [["no header", null], ["a wrong secret", `Bearer ${flipped}`], ["a wrong scheme", `Basic ${secret}`], ["the bare secret", secret]] as const) {
+      const r = await api(auth);
+      const body = await r.text();
+      check(r.status === 404 && body === notFound.body, `${what}: GET /api/stats -> ${r.status}, not Void's own 404`);
+      check(!r.headers.get("set-cookie"), `${what}: GET /api/stats set a cookie`);
+    }
+    const ok = await api(`Bearer ${secret}`);
+    check(ok.status === 200, `the right secret: GET /api/stats -> ${ok.status}`);
+    check(ok.headers.get("cache-control") === "no-store", `GET /api/stats Cache-Control is ${ok.headers.get("cache-control")}, not no-store`);
+    check(!ok.headers.get("set-cookie"), "GET /api/stats set a cookie");
+    const text = await ok.text();
+    const report = JSON.parse(text);
+    const { personProblems } = (await import(join(app, "src/stats.ts"))) as { personProblems: (v: unknown) => string[] };
+    const problems = personProblems(report);
+    check(problems.length === 0, `the stats response fails the no-person walk: ${problems.join("; ")}`);
+    check(!text.includes("@"), "the stats response holds an @");
+    const people = h.withDb("user", (d) => d.query("SELECT id, email FROM user").all() as { id: string; email: string }[], { readonly: true });
+    for (const p of people) for (const v of [p.id, p.email]) check(!text.includes(v), "the stats response holds a user's id or email");
+    check(report.users.total === people.length, `the stats response says ${report.users.total} users, the table has ${people.length}`);
+    // Empty in .env, after a restart: the right value is a 404 too (a fresh deploy is closed by default). Before the burst: the dev limiter's count
+    // survives a restart.
+    const e = await h.restart(original, { ADMIN_EMAILS: boss, STATS_SECRET: "" });
+    const closed = await api(`Bearer ${secret}`, e);
+    check(closed.status === 404 && (await closed.text()) === notFound.body, `STATS_SECRET empty: GET /api/stats with the old value -> ${closed.status}, not Void's own 404`);
+    // 30 per 60 s, counted before the secret: at most 30 more answers before a 429 (fewer if this minute's earlier calls count), then 429 for everyone.
+    let limited = 0;
+    for (let i = 1; i <= 31 && !limited; i++) if ((await api(`Bearer ${secret}`, e)).status === 429) limited = i;
+    check(limited, "31 requests in a row never got 429");
+    const over = await api(null, e);
+    check(over.status === 429 && over.headers.get("cache-control") === "no-store", `over the limit, a request without the secret was ${over.status}, not 429 no-store`);
+    console.log(`gate: GET /api/stats is Void's own 404 with no header, a wrong secret, a wrong scheme and with STATS_SECRET empty; 200, no-store and no cookie with the secret; the body passes the no-person walk with no user's id or email; 429 on request ${limited} of a burst`);
   } finally {
     h.withDb("user", (d) => { for (const id of seeded) d.run("DELETE FROM user WHERE id = ?", [id]); });
     writeFileSync(envFile, original);

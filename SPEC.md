@@ -58,7 +58,7 @@ tests/
   One fixed skip list (`skipped` in `src/manifest.ts`): `.env` and `.env.*`, `node_modules`, `.git`, `dist`, `.void`, `.void-wrangler.jsonc`, `.wrangler`, `.cloudflare`,
   `bun.lock`, `db/migrations`, `*.tsbuildinfo`, `.DS_Store`, and `.zero-stack/` itself. Both files are `JSON.stringify(_, null, 2)` so `vp check` (which scans the folder) passes.
 - **Ownership** (`scaffoldOwned` in `src/ownership.ts`): scaffold-owned are `auth.ts`, `src/` except `src/app/`, `pages/admin/` except `layout.svelte`, `routes/admin/`,
-  `routes/api/admin/`, `routes/api/lists/`, `routes/api/files/[name].ts`, `middleware/10.admin.ts`, `db/schema/`, `tests/`, `scripts/` and `docs/setup.md`. Everything else is app-owned.
+  `routes/api/admin/`, `routes/api/lists/`, `routes/api/files/[name].ts`, `routes/api/stats.ts`, `middleware/10.admin.ts`, `db/schema/`, `tests/`, `scripts/` and `docs/setup.md`. Everything else is app-owned.
   Ownership is a label (the notice, `AGENTS.md`, the report); it does not decide what an upgrade overwrites.
 - **`upgrade`** (`bunx github:orloworks/zero-stack#v<new> upgrade`, in the app; `upgrade` is not a valid app name; no options). Refuses, changing nothing, with no manifest, outside a git
   work tree, or with uncommitted or untracked changes. Scaffolds the running version with the manifest's configuration into `.zero-stack/upgrade-tmp/<name>` (removed first if
@@ -555,6 +555,16 @@ The tracer for stats: the counts an app reports about itself, never about a pers
 - **Gate** (`scripts/gate/checks/stats.ts`, entry `svelte-stats` and the full svelte permutation): `/admin/overview` 404 signed out and for a non-admin, 200 for an admin, and every number on the page
   matches the gate's own count of the user rows (after it adds users on each side of the windows, verified, banned and never signed in).
 - `AGENTS.md` gets a Stats section: what `readStats` returns, the no-person rule, and how to add a count.
+- **The stats route** (ticket #190; `routes/api/stats.ts`, scaffold-owned, GET only, outside `/api/admin/`): the rate limit, then the secret, then `readStats`, returned as JSON with
+  `Cache-Control: no-store`. The rate limit is Cloudflare's Rate Limiting binding `STATS_RATE_LIMIT`, declared by the installer in `void.config.ts` (`cloudflare.ratelimits`, 30 per 60 s,
+  keyed by `cf-connecting-ip`; over it is 429 for everyone). Its `namespace_id` is a positive integer from the app's name (`rateLimitNamespace` in `src/installers/stats.ts`), because bindings that
+  share one on an account share counters across Workers. The binding runs under `vp dev` and lands in the build's Worker config (`docs/facts.md`). The secret is `STATS_SECRET` (`env.ts`, optional,
+  empty default; the scaffold writes a random 64-hex dev value to `.env`), sent as `Authorization: Bearer`; `statsSecretMatches` (`src/stats-secret.ts`) hashes both values with SHA-256 and
+  compares the digests in a fixed-length XOR loop. Unset, empty or under 32 characters, or a missing header, another scheme or a wrong value: Void's own 404 (a short secret is logged once per
+  isolate). A database error after a valid secret is 500 `{ "error": "stats_unavailable" }`. No session, cookie or Origin is read and no cookie set. The no-person walk (`personProblems`) moves
+  into `src/stats.ts`, so the generated test and the gate run the same one. Setup step `stats-secret` (human, `capture: "STATS_SECRET"`) follows `admin-emails`.
+  Generated tests: the secret helper (right value; first and last character, prefix, longer, empty, no header, wrong scheme, unset, empty and 31-character secrets). Gate: Void's own 404 with no header,
+  a wrong secret, a wrong scheme and after a restart with `STATS_SECRET` empty; 200, no-store and no cookie with the secret; the body passes the walk and holds no user's id or email; 429 within 31 requests.
 
 ## Setup guide
 

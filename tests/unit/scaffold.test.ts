@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, writeFileSync, chmodSync, readdirSync, readFileS
 import { join } from "node:path";
 import { installShadcn } from "../../src/installers/shadcn";
 import { installLint } from "../../src/installers/lint";
-import { installStats } from "../../src/installers/stats";
+import { installStats, rateLimitNamespace } from "../../src/installers/stats";
 import { installZodRpc } from "../../src/installers/zod-rpc";
 import { installTailwind } from "../../src/installers/tailwind";
 import { scaffold } from "../../src/pipeline";
@@ -704,6 +704,7 @@ test("secrets with a tsconfig that has no include is the anchor error", async ()
 
 // create-void's svelte starter, as far as --admin edits it.
 const SCHEMA = 'import { sql } from "void/db";\nimport { integer, sqliteTable, text } from "void/schema-d1";\n\nexport const messages = sqliteTable("messages", {});\n';
+const STATS_FILES = ["src/stats.ts", "src/stats-secret.ts", "routes/api/stats.ts", "tests/stats.test.ts", "pages/admin/overview.svelte", "pages/admin/overview.server.ts"];
 const adminApp = (config: Record<string, unknown>, schema = SCHEMA) => {
   const s = seeded("<!--injected-by-void-v1-->\n<!--/injected-by-void-->\n");
   const exec = async (cmd: string[]) => {
@@ -836,26 +837,48 @@ test("svelte --stats ships the stats module, its test and the Overview page, put
   const on = adminApp({ stats: true, inviteOnly: true });
   await on.run();
   const read = (f: string) => readFileSync(join(on.dir, f), "utf8");
-  for (const f of ["src/stats.ts", "tests/stats.test.ts", "pages/admin/overview.svelte", "pages/admin/overview.server.ts"]) expect([f, existsSync(join(on.dir, f)), scaffoldOwned(f)]).toEqual([f, true, true]);
+  for (const f of STATS_FILES) expect([f, existsSync(join(on.dir, f)), scaffoldOwned(f)]).toEqual([f, true, true]);
   expect(read("pages/admin/layout.svelte")).toContain('{ href: "/admin/overview", label: "Overview" },\n    { href: "/admin", label: "Users" },\n    { href: "/admin/invites", label: "Invites" },');
   expect(read("src/stats.ts")).toContain(`export const ZERO_STACK = ${JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version)};`);
   expect(read("src/stats.ts")).not.toContain("__ZERO_STACK__");
   for (const t of ["zero-stack:stats-sections"]) expect(read("src/stats.ts")).toContain(t);
   expect(read("pages/admin/overview.svelte")).toContain("zero-stack:stats-tables");
+  // #190: the route's rate limit binding (its own namespace per app), the optional secret in env.ts and a random dev value in .env.
+  expect(read("void.config.ts")).toContain(`"cloudflare": { "ratelimits": [{ "name": "STATS_RATE_LIMIT", "namespace_id": "${rateLimitNamespace(cfg.name)}", "simple": { "limit": 30, "period": 60 } }] },`);
+  expect(read("env.ts")).toContain('  STATS_SECRET: string().default(""),');
+  expect(read(".env")).toMatch(/^STATS_SECRET=[0-9a-f]{64}$/m);
   const agents = read("AGENTS.md");
   for (const t of ["## Stats", "`readStats()`", "never a name, an email or an id", "tests/stats.test.ts"]) expect([t, agents.includes(t)]).toEqual([t, true]);
   const off = adminApp({});
   await off.run();
-  for (const f of ["src/stats.ts", "tests/stats.test.ts", "pages/admin/overview.svelte", "pages/admin/overview.server.ts"]) expect([f, existsSync(join(off.dir, f))]).toEqual([f, false]);
+  for (const f of STATS_FILES) expect([f, existsSync(join(off.dir, f))]).toEqual([f, false]);
+  for (const f of ["void.config.ts", "env.ts", ".env"]) expect([f, existsSync(join(off.dir, f)) && readFileSync(join(off.dir, f), "utf8").includes("STATS_")]).toEqual([f, false]);
   expect(readFileSync(join(off.dir, "pages/admin/layout.svelte"), "utf8")).not.toContain("Overview");
   expect(readFileSync(join(off.dir, "AGENTS.md"), "utf8")).not.toContain("## Stats");
+});
+
+// #190: the stats route's only credential is the secret. It and the modules it imports read no session, cookie or Origin.
+test("GET /api/stats imports only Void, its env and the stats modules, and no session, cookie or Origin is read on its path", () => {
+  const code = (f: string) => readFileSync(join("template/stats/svelte", f), "utf8").replace(/\/\/.*$/gm, "");
+  const route = code("routes/api/stats.ts");
+  expect([...route.matchAll(/from "([^"]+)"/g)].map((m) => m[1])).toEqual(["void", "void/env", "../../src/stats", "../../src/stats-secret"]);
+  expect(route).toMatch(/export const GET = /);
+  expect(route).not.toMatch(/export const (POST|PUT|PATCH|DELETE)/);
+  for (const f of ["routes/api/stats.ts", "src/stats.ts", "src/stats-secret.ts"]) expect([f, code(f).match(/void\/auth|getUser|getSession|session|cookie|origin/i)?.[0] ?? null]).toEqual([f, null]);
+});
+
+test("each app's rate limit namespace is a positive integer string, the same for the same name and different across names", () => {
+  const ids = ["app", "shop", "party-app", "app2"].map(rateLimitNamespace);
+  for (const id of ids) expect(id).toMatch(/^[1-9]\d{0,9}$/);
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(rateLimitNamespace("shop")).toBe(ids[1]!);
 });
 
 test("--stats on an admin layout without the Users nav entry is the anchor error", () => {
   const dir = tmp();
   mkdirSync(join(dir, "pages/admin"), { recursive: true });
   writeFileSync(join(dir, "pages/admin/layout.svelte"), '  const NAV = [\n    { href: "/admin", label: "People" },\n  ];\n');
-  expect(() => installStats(dir)).toThrow(/Anchor .*Users.* not found in pages\/admin\/layout\.svelte/);
+  expect(() => installStats(dir, "app")).toThrow(/Anchor .*Users.* not found in pages\/admin\/layout\.svelte/);
 });
 
 test("--admin on a schema without the expected import is the anchor error", async () => {

@@ -385,6 +385,24 @@ test("doctor: a step for a flag that is off has no row, and the script parses wi
   }
 });
 
+// #190: the stats route's secret is one human wizard stage, right after the admin emails, and only with --stats.
+test("stats-secret: a human capture of STATS_SECRET after admin-emails, in the table, the wizard and doctor only with --stats", () => {
+  const ids = (o: object) => stepsFor(cfg(o)).map((s) => s.id);
+  expect(ids({ admin: true })).not.toContain("stats-secret");
+  const on = ids({ stats: true });
+  expect(on.indexOf("stats-secret")).toBe(on.indexOf("admin-emails") + 1);
+  const step = STEPS.find((s) => s.id === "stats-secret")!;
+  expect([step.who, step.capture, step.covers, step.verify]).toEqual(["human", "STATS_SECRET", ["STATS_SECRET"], "void secret list | grep -q STATS_SECRET"]);
+  expect(step.click).toContain("Make a random value of at least 32 characters in your own terminal, for example `openssl rand -hex 32`, and paste it here.");
+  const c = cfg({ stats: true });
+  expect(stepsFor(c).flatMap((s) => s.covers ?? [])).toContain("STATS_SECRET");
+  const wizard = composeWizard(c)!;
+  expect(wizard).toContain("STATS_SECRET");
+  expect(Bun.spawnSync(["bash", "-n"], { stdin: new TextEncoder().encode(wizard) }).exitCode).toBe(0);
+  expect(composeDoctor(c)).toContain("Set the stats secret");
+  for (const text of [composeWizard(cfg({ admin: true }))!, composeDoctor(cfg({ admin: true })), composeSetupSection(cfg({ admin: true }))]) expect(text).not.toContain("STATS_SECRET");
+});
+
 // #112: Stripe sends billing notices; the human-only Stripe step lists the dashboard settings that turn them on.
 const NOTICE_LINES = [
   "Successful payments",

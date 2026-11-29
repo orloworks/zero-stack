@@ -5,7 +5,7 @@ import { listFiles } from "./manifest";
 // The one ownership rule for a generated svelte app (GLOSSARY: scaffold-owned file). Everything else is app-owned.
 // The admin layout holds the navigation an app extends, and src/app/ holds the declaration files, so both stay the app's.
 export const scaffoldOwned = (p: string): boolean =>
-  /^(auth\.ts|docs\/(setup|browser-tests)\.md|middleware\/10\.admin\.ts|routes\/api\/files\/\[name\]\.ts)$/.test(p) ||
+  /^(auth\.ts|docs\/(setup|browser-tests)\.md|middleware\/10\.admin\.ts|routes\/api\/files\/\[name\]\.ts|routes\/api\/stats\.ts)$/.test(p) ||
   (/^(src|scripts|tests|db\/schema|pages\/admin|routes\/admin|routes\/api\/admin|routes\/api\/lists)\//.test(p) && !p.startsWith("src/app/") && p !== "pages/admin/layout.svelte");
 
 // The app-owned file to edit instead, where there is one.

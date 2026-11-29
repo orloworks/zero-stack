@@ -89,6 +89,17 @@ export const STEPS: Step[] = [
     verify: `${SECRET_LIST} ADMIN_EMAILS`, covers: ["ADMIN_EMAILS"],
   },
   {
+    id: "stats-secret", on: (c) => !!c.stats, title: "Set the stats secret", who: "human",
+    why: "The stats route answers only a request carrying this secret; unset, it is a 404. Keep it where the program that reads your stats can get it.",
+    action: "`void secret put STATS_SECRET` (masked prompt), or run the wizard", capture: "STATS_SECRET",
+    click: [
+      "Make a random value of at least 32 characters in your own terminal, for example `openssl rand -hex 32`, and paste it here.",
+      "Keep a copy where your monitoring tool reads it (with `--secrets`, it is also stored in Infisical `prod`).",
+      "To rotate it, run this stage again with a new value, then update your monitoring tool.",
+    ],
+    verify: `${SECRET_LIST} STATS_SECRET`, covers: ["STATS_SECRET"],
+  },
+  {
     id: "stripe-sandbox", on: (c) => !!c.payments, title: "Try billing in the Stripe sandbox", who: "agent",
     why: "Local billing runs against your Stripe sandbox only; agents never write to live Stripe. `.env` ships placeholder keys, so the Billing page says \"Stripe isn't set up yet.\" until real sandbox keys are there. Put the repo's sandbox key (from the repo's Stripe CLI profile, never printed) in `.env` as `STRIPE_SECRET_KEY`, write the secret from `stripe listen --print-secret` into `.env` as `STRIPE_WEBHOOK_SECRET` without printing it, then forward events with `stripe listen --forward-to localhost:5173/api/auth/stripe/webhook` while `vp dev` runs. `STRIPE_API_URL` is for tests against a fake Stripe only and is never set in production. A restricted key (`rk_test_`) needs read access to subscriptions, customers and prices, and write access to Checkout sessions and Customer portal sessions (plus write on customers, which the first checkout creates, and on prices and products for `stripe:seed`).",
     action: "`bun run stripe:seed` (creates the plans in `src/app/plans.ts` by lookup key, skips existing ones, refuses live keys)", verify: "grep -Eq '^STRIPE_SECRET_KEY=[sr]k_test_' .env && ! grep -q '^STRIPE_SECRET_KEY=sk_test_placeholder' .env && grep -q '^STRIPE_WEBHOOK_SECRET=whsec_' .env && ! grep -q '^STRIPE_WEBHOOK_SECRET=whsec_placeholder' .env",
