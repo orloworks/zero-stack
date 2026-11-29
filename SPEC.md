@@ -565,6 +565,13 @@ The tracer for stats: the counts an app reports about itself, never about a pers
   into `src/stats.ts`, so the generated test and the gate run the same one. Setup step `stats-secret` (human, `capture: "STATS_SECRET"`) follows `admin-emails`.
   Generated tests: the secret helper (right value; first and last character, prefix, longer, empty, no header, wrong scheme, unset, empty and 31-character secrets). Gate: Void's own 404 with no header,
   a wrong secret, a wrong scheme and after a restart with `STATS_SECRET` empty; 200, no-store and no cookie with the secret; the body passes the walk and holds no user's id or email; 429 within 31 requests.
+- **The marketing section** (ticket #192, with `--marketing`): `marketing: { lists: { <list>: { confirmed, pending } }, subscribers, unsubscribed30d }`, from `consentStats(now?)`, a new
+  read-only entry point in `src/consent.ts` (the stats module never reads the consent tables). Every declared list appears, with zeros if empty; rows for an undeclared list are ignored;
+  `subscribers` is distinct addresses with a confirmed consent on a declared list; `unsubscribed30d` is consent rows withdrawn in the last 30 days; a pending row past its link's lifetime counts until
+  the purge removes it. The stats installer copies `tests/stats-marketing.test.ts` and fills the `stats-sections`, `stats-keys` (the walk takes the fixed keys and the declared list names) and
+  `stats-tables` anchors (a Mailing lists table and a Subscribers table on the Overview); the marketing installer is unchanged. Generated tests: each count and the 30-day edge, a declared empty
+  list, an undeclared list ignored, no write, and no address, unsubscribe or confirm token in the report. Gate (`svelte-stats-marketing` and `svelte-all`): a subscribe, a confirm and an
+  unsubscribe each move the counts by one, the same over the route and on the Overview.
 
 ## Setup guide
 

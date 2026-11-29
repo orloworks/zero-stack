@@ -1,3 +1,4 @@
+import type { SQL } from "void/db";
 import { LISTS } from "./app/lists";
 import { consentState, type ListDecl, nextConsent } from "./lib/consent-core";
 import { send } from "./mail";
@@ -212,6 +213,28 @@ export async function unsubscribe(rawToken: unknown, scope: { list: string } | "
     .update(consent)
     .set({ state: "unsubscribed", withdrawnAt: new Date(), withdrawnHow: how, confirmToken: null })
     .where(and(eq(consent.subscriberId, sub.id), ne(consent.state, "unsubscribed"), scope === "all" ? undefined : eq(consent.list, scope.list)));
+}
+
+// The counts the stats module reports (src/stats.ts, with --stats). A read: it writes nothing and returns no address, id or token. Per declared list, its
+// confirmed and pending rows (a pending row past its link's lifetime counts until the purge removes it); `subscribers`, the addresses with a confirmed
+// consent on any declared list; `unsubscribed30d`, rows withdrawn in the last 30 days. Rows for a list that is no longer declared are ignored.
+export async function consentStats(now: Date = new Date()) {
+  const names = (LISTS as readonly ListDecl[]).map((l) => l.name);
+  const lists = Object.fromEntries(names.map((n) => [n, { confirmed: 0, pending: 0 }]));
+  if (!names.length) return { lists, subscribers: 0, unsubscribed30d: 0 };
+  const { db, sql, eq, gte, inArray, consent } = await store();
+  const n = (where: SQL) => sql<number>`count(case when ${where} then 1 end)`.mapWith(Number);
+  const declared = inArray(consent.list, names);
+  const perList = await db.select({ list: consent.list, confirmed: n(eq(consent.state, "confirmed")), pending: n(eq(consent.state, "pending")) }).from(consent).where(declared).groupBy(consent.list);
+  for (const r of perList) lists[r.list] = { confirmed: r.confirmed, pending: r.pending };
+  const [totals] = await db
+    .select({
+      subscribers: sql<number>`count(distinct case when ${eq(consent.state, "confirmed")} then ${consent.subscriberId} end)`.mapWith(Number),
+      unsubscribed30d: n(gte(consent.withdrawnAt, new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000))),
+    })
+    .from(consent)
+    .where(declared);
+  return { lists, subscribers: totals?.subscribers ?? 0, unsubscribed30d: totals?.unsubscribed30d ?? 0 };
 }
 
 // Account deletion, by the user and by an admin: the subscriber and its consent go first, and a failure throws so the caller refuses the deletion.

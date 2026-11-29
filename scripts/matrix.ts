@@ -21,6 +21,7 @@ export const MATRIX: { name: string; args: string[] }[] = [
   { name: "svelte-marketing", args: ["--framework", "svelte", "--marketing", "--account-deletion"] }, // joining, confirming, leaving and deleting (#113)
   { name: "svelte-upgrade-marketing", args: ["--framework", "svelte", "--marketing", "--stats", "--upgrade"] }, // the honesty scenario edits the lists file too (#113); a --stats app upgrades with no conflict (#189)
   { name: "svelte-stats", args: ["--framework", "svelte", "--stats"] }, // the admin Overview and the stats module (#189)
+  { name: "svelte-stats-marketing", args: ["--framework", "svelte", "--stats", "--marketing"] }, // subscribers per list and unsubscribes on the Overview and the route (#192)
   { name: "svelte-payments", args: ["--framework", "svelte", "--auth", "--payments", "--account-deletion"] }, // deletion without --admin (#84)
   { name: "svelte-payments-admin", args: ["--framework", "svelte", "--auth", "--payments", "--admin"] }, // admin removal without self-service deletion (#84)
   { name: "svelte-guided", args: ["--framework", "svelte", "--guided"] }, // gate-only flag: guided init in a pseudo-terminal, "Set up now?" answered no (#174)

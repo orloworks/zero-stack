@@ -49,6 +49,7 @@ export type Stats = Awaited<ReturnType<typeof readStats>>;
 // The walk tests/stats.test.ts and the gate run over a report. Every key is one of these fixed names; every leaf is a count (an integer, 0 or
 // more) except the metadata fields, each in its own shape. A new count adds its key here; a key that could hold a person's field does not belong.
 const KEYS = new Set(["format", "zeroStack", "generatedAt", "users", "total", "verified", "new7d", "new30d", "signedIn7d", "signedIn30d", "banned"]);
+// zero-stack:stats-keys
 const META = new Map([["zeroStack", /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/], ["generatedAt", /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/]]);
 
 export function personProblems(value: unknown, key = "report"): string[] {
