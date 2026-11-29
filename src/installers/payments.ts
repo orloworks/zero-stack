@@ -73,7 +73,9 @@ const sources: ((userId: string) => Promise<ReadonlySet<Feature>>)[] = [async (u
   // Features page: say, in words, when a feature is on through a plan.
   editFile(dir, FEATURES_SERVER, (s) => {
     s = replaceAnchor(s, "import { adminSwitches, FEATURES } from", "import { adminSwitches, FEATURES, PLAN_FEATURES } from", FEATURES_SERVER);
-    return replaceAnchor(s, '({ name, state: global[name] ?? ("off" as const) })', '({ name, state: global[name] ?? ("off" as const), plans: PLAN_FEATURES[name] ?? [] })', FEATURES_SERVER);
+    // Keyed by string: with FEATURES emptied, PLAN_FEATURES[name] is `never` and the page's f.plans with it.
+    s = replaceAnchor(s, "const outcome = pageOutcome<Outcome>();\n", "const outcome = pageOutcome<Outcome>();\nconst planFeatures: Partial<Record<string, readonly string[]>> = PLAN_FEATURES;\n", FEATURES_SERVER);
+    return replaceAnchor(s, '({ name, state: global[name] ?? ("off" as const) })', '({ name, state: global[name] ?? ("off" as const), plans: planFeatures[name] ?? [] })', FEATURES_SERVER);
   });
   editFile(dir, FEATURES_PAGE, (s) =>
     replaceAnchor(
