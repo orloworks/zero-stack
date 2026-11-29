@@ -14,6 +14,7 @@ import { UPGRADE_TMP, writeRecord } from "./manifest";
 import { writeSetupFiles } from "./setup";
 import { installStorage } from "./installers/storage";
 import { installShadcn } from "./installers/shadcn";
+import { installStats } from "./installers/stats";
 import { installTailwind } from "./installers/tailwind";
 import { installZodRpc } from "./installers/zod-rpc";
 import { CREATE_VOID, NODE_RANGE, OVERRIDES, SVELTE_CHECK, TRUSTED_DEPENDENCIES } from "./versions";
@@ -112,6 +113,7 @@ export async function scaffold(config: Config, targetDir: string, exec: Run = ru
     if (config.admin) installAdmin(targetDir, config);
     if (config.payments) installPayments(targetDir, config);
     if (config.marketing) installMarketing(targetDir); // after admin: it edits the admin schema line and declarations test
+    if (config.stats) installStats(targetDir); // after admin: it edits the admin nav
     addAppScripts(targetDir, config);
     await exec([process.execPath, "install"], targetDir);
     // Leaves the auth migration generated, not applied to any database.

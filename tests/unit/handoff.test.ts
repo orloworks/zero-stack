@@ -90,9 +90,9 @@ test("the first-deploy rule is word for word in the handoff, its prompt, and AGE
 
 // #173 changed AGENTS.md only by the rule paragraph. PRE_RULE is the sha256 of the every-flag AGENTS.md the code made before #173
 // (d697f11, the commit before #173), recomputed for #138's Browser tests section and its scaffold-owned list entry, and #167's "Test-only routes"
-// section, and #140's "Deleting a user's data" section and its src/app/user-data.ts entry (strip all of them and the hash is 16e6c03d…, the pre-#173 value).
+// section, and #140's "Deleting a user's data" section and its src/app/user-data.ts entry, and #189's "Stats" section (strip all of them and the hash is 16e6c03d…, the pre-#173 value).
 // Pins #173's 'only the rule changed' check: when AGENTS.md copy changes on purpose, recompute this from the new text.
-const PRE_RULE = "d48072cef0218e943ca8c1b89b429508ee084e7e69918eff1e96b0481fed725b";
+const PRE_RULE = "aff17ae7821a44f934d61e94bf77841f6e725bd135c9d4fce75e8d5171e30f2e";
 test("AGENTS.md differs from its pre-#173 text only by the rule and its blank line", () => {
   const dir = mkTmp("zs-handoff-");
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");

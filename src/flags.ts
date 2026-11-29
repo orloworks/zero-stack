@@ -17,6 +17,7 @@ export const FEATURES = [
   { flag: "storage", key: "storage", label: "storage", prompt: "Add storage?", requires: "auth" },
   { flag: "secrets", key: "secrets", label: "Infisical secrets", prompt: "Sync secrets with Infisical?", requires: "auth", value: "infisical" },
   { flag: "marketing", key: "marketing", label: "marketing mail", prompt: "Add marketing mail (lists, consent, unsubscribe)?", requires: ["admin", "turnstile"], frameworks: ["svelte"] },
+  { flag: "stats", key: "stats", label: "stats", prompt: "Add stats (an Overview page in the admin area)?", requires: "admin", frameworks: ["svelte"] },
 ] as const satisfies readonly {
   flag: string; key: string; label: string; prompt: string; requires?: string | readonly string[]; frameworks?: readonly Framework[]; value?: string;
 }[];

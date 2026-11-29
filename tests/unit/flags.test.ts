@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { argv, type Config, FEATURE_LIST, parseFeature, validateFlags } from "../../src/flags";
 
-const base = { admin: false, inviteOnly: false, tailwind: false, shadcn: false, zodRpc: false, auth: false, accountDeletion: false, email: false, turnstile: false, payments: false, storage: false, secrets: false, marketing: false };
+const base = { admin: false, inviteOnly: false, tailwind: false, shadcn: false, zodRpc: false, auth: false, accountDeletion: false, email: false, turnstile: false, payments: false, storage: false, secrets: false, marketing: false, stats: false };
 
 test("defaults: react, every installer off, no notes", () => {
   expect(validateFlags({ name: "my-app" })).toEqual({
@@ -161,6 +161,18 @@ test("--marketing is refused on react, vue and solid, naming svelte", () => {
     expect(() => validateFlags({ name: "x", framework, marketing: true })).toThrow(
       `--marketing requires --framework svelte (got ${framework}); drop --marketing or use --framework svelte.`,
     );
+});
+
+test("--stats turns on the admin area (and so email and auth) and announces it", () => {
+  const r = validateFlags({ name: "x", framework: "svelte", stats: true });
+  expect(r.config).toMatchObject({ stats: true, admin: true, email: true, auth: true });
+  expect(r.notes).toEqual(["--stats implies --admin; enabling admin area.", "--admin implies --email; enabling email.", "--email implies --auth; enabling auth."]);
+  expect(FEATURE_LIST.find((f) => f.flag === "stats")).toMatchObject({ key: "stats", requires: "admin", frameworks: ["svelte"] });
+});
+
+test("--stats is refused on react, vue and solid, naming svelte", () => {
+  for (const framework of ["react", "vue", "solid"])
+    expect(() => validateFlags({ name: "x", framework, stats: true })).toThrow(`--stats requires --framework svelte (got ${framework}); drop --stats or use --framework svelte.`);
 });
 
 test("the marketing key is optional in a hand-built config", () => {

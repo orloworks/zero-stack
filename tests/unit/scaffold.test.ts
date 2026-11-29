@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, writeFileSync, chmodSync, readdirSync, readFileS
 import { join } from "node:path";
 import { installShadcn } from "../../src/installers/shadcn";
 import { installLint } from "../../src/installers/lint";
+import { installStats } from "../../src/installers/stats";
 import { installZodRpc } from "../../src/installers/zod-rpc";
 import { installTailwind } from "../../src/installers/tailwind";
 import { scaffold } from "../../src/pipeline";
@@ -829,6 +830,32 @@ test("without --admin none of it exists", async () => {
   expect(readFileSync(join(dir, "pages/settings.svelte"), "utf8")).not.toContain("admin list");
   expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).not.toContain("## Admin area");
   expect(readFileSync(join(dir, ".env"), "utf8")).not.toContain("ADMIN_EMAILS");
+});
+
+test("svelte --stats ships the stats module, its test and the Overview page, puts Overview first in the admin nav and writes the version; none of it without the flag", async () => {
+  const on = adminApp({ stats: true, inviteOnly: true });
+  await on.run();
+  const read = (f: string) => readFileSync(join(on.dir, f), "utf8");
+  for (const f of ["src/stats.ts", "tests/stats.test.ts", "pages/admin/overview.svelte", "pages/admin/overview.server.ts"]) expect([f, existsSync(join(on.dir, f)), scaffoldOwned(f)]).toEqual([f, true, true]);
+  expect(read("pages/admin/layout.svelte")).toContain('{ href: "/admin/overview", label: "Overview" },\n    { href: "/admin", label: "Users" },\n    { href: "/admin/invites", label: "Invites" },');
+  expect(read("src/stats.ts")).toContain(`export const ZERO_STACK = ${JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version)};`);
+  expect(read("src/stats.ts")).not.toContain("__ZERO_STACK__");
+  for (const t of ["zero-stack:stats-sections"]) expect(read("src/stats.ts")).toContain(t);
+  expect(read("pages/admin/overview.svelte")).toContain("zero-stack:stats-tables");
+  const agents = read("AGENTS.md");
+  for (const t of ["## Stats", "`readStats()`", "never a name, an email or an id", "tests/stats.test.ts"]) expect([t, agents.includes(t)]).toEqual([t, true]);
+  const off = adminApp({});
+  await off.run();
+  for (const f of ["src/stats.ts", "tests/stats.test.ts", "pages/admin/overview.svelte", "pages/admin/overview.server.ts"]) expect([f, existsSync(join(off.dir, f))]).toEqual([f, false]);
+  expect(readFileSync(join(off.dir, "pages/admin/layout.svelte"), "utf8")).not.toContain("Overview");
+  expect(readFileSync(join(off.dir, "AGENTS.md"), "utf8")).not.toContain("## Stats");
+});
+
+test("--stats on an admin layout without the Users nav entry is the anchor error", () => {
+  const dir = tmp();
+  mkdirSync(join(dir, "pages/admin"), { recursive: true });
+  writeFileSync(join(dir, "pages/admin/layout.svelte"), '  const NAV = [\n    { href: "/admin", label: "People" },\n  ];\n');
+  expect(() => installStats(dir)).toThrow(/Anchor .*Users.* not found in pages\/admin\/layout\.svelte/);
 });
 
 test("--admin on a schema without the expected import is the anchor error", async () => {
