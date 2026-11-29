@@ -390,7 +390,12 @@ test("svelte sign-in/up keep the D28 contract and carry one anchor per later add
   expect(inn.indexOf("sign-in-forgot-link")).toBeGreaterThan(inn.indexOf('id="password"'));
   expect(inn.indexOf("zero-stack:turnstile")).toBeLessThan(inn.indexOf('type="submit"'));
   for (const [s, fail, busy] of [[inn, "Sign in failed", "Signing in…"], [up, "Sign up failed", "Creating account…"]] as const) {
-    for (const t of ['if (location.pathname === "/") return location.reload();', fail, busy, 'role="alert"', "Something went wrong. Check your connection and try again."]) expect(s).toContain(t);
+    for (const t of [fail, busy, 'role="alert"', "Something went wrong. Check your connection and try again."]) expect(s).toContain(t);
+    // #177: these actions set the session, so a script submit that leaves the page always ends in a full load. The page's own unmount decides, never the router's URL.
+    for (const t of ["onMount(() => () => (left = true));", "if (left) return location.reload();"]) expect(s).toContain(t);
+    expect(s.indexOf("await form.post()")).toBeLessThan(s.indexOf("await tick();"));
+    expect(s.indexOf("await tick();")).toBeLessThan(s.indexOf("if (left)")); // the answer is applied before the page checks whether it's still here
+    expect(s).not.toMatch(/location\.(pathname|href|search)|useRouter|useNavigation/);
     expect(s).not.toContain("placeholder");
   }
   // #144: each form is a POST to the page's own action, and the action redirects to / on success (a full load follows a script submit).
