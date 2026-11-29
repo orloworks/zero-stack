@@ -1,5 +1,6 @@
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { composeBrowserTestsDoc } from "./browser-tests";
 import type { Config } from "./flags";
 
 // Who can do a step: an agent from a CLI/API, an agent driving the user's signed-in browser, or only the human.
@@ -325,11 +326,12 @@ if (( FAILED + UNCHECKED )); then printf 'Start with the first FAIL.\\n'; exit 1
 `;
 }
 
-// docs/setup.md and scripts/doctor.sh always; scripts/setup-wizard.sh only when a human step applies.
+// docs/setup.md and scripts/doctor.sh always; docs/browser-tests.md for svelte; scripts/setup-wizard.sh only when a human step applies.
 export function writeSetupFiles(dir: string, c: Config): void {
   mkdirSync(join(dir, "docs"), { recursive: true });
   mkdirSync(join(dir, "scripts"), { recursive: true });
   writeFileSync(join(dir, "docs/setup.md"), composeSetupDoc(c));
+  if (c.framework === "svelte") writeFileSync(join(dir, "docs/browser-tests.md"), composeBrowserTestsDoc(c));
   for (const [n, body] of [["doctor.sh", composeDoctor(c)], ["setup-wizard.sh", composeWizard(c)]] as const) {
     if (body === null) continue;
     writeFileSync(join(dir, "scripts", n), body);
