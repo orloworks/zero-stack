@@ -218,6 +218,8 @@ function doctorRun(c: ReturnType<typeof cfg>, env: Record<string, string> = {}, 
   writeFileSync(join(dir, ".void/project.json"), `{"platform":"${connected ? "cloudflare" : "none"}"}`);
   writeFileSync(join(dir, ".infisical.yaml"), "x: 1\n");
   writeFileSync(join(dir, "void.config.ts"), "export default { email: { from: 'hi@mail.acme.com' } };\n");
+  mkdirSync(join(dir, "src/app"), { recursive: true });
+  writeFileSync(join(dir, "src/app/legal.ts"), 'export const CONTROLLER = { name: "Acme Ltd", contact: "privacy@acme.test" };\n');
   writeFileSync(join(dir, ".env"), "STRIPE_SECRET_KEY=sk_test_abc\nSTRIPE_WEBHOOK_SECRET=whsec_abc\n");
   const bin = join(dir, "fakebin");
   mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
@@ -346,6 +348,24 @@ test("doctor: a CLI's own child process is killed on timeout too", async () => {
 
 test("the Set the sending address step fails when void.config.ts is missing", () => {
   expect(STEPS.find((s) => s.id === "email-from")!.verify).toStartWith("test -f void.config.ts &&");
+});
+
+// #141: the row fails on the shipped src/app/legal.ts, on either placeholder left, and passes once both are replaced.
+test("the Name the data controller step fails while src/app/legal.ts holds a placeholder", () => {
+  const step = stepsFor(cfg({ auth: true })).find((s) => s.id === "data-controller")!;
+  expect(stepsFor(cfg()).some((s) => s.id === "data-controller")).toBe(false);
+  const dir = mkTmp("zs-legal-");
+  const verify = () => Bun.spawnSync(["bash", "-c", step.verify], { cwd: dir }).exitCode;
+  expect(verify()).not.toBe(0); // no file
+  mkdirSync(join(dir, "src/app"), { recursive: true });
+  const shipped = readFileSync(join(import.meta.dir, "../../template/legal/svelte/src/app/legal.ts"), "utf8");
+  const write = (t: string) => writeFileSync(join(dir, "src/app/legal.ts"), t);
+  write(shipped);
+  expect(verify()).not.toBe(0);
+  write(shipped.replace("Your Company (placeholder)", "Acme Ltd"));
+  expect(verify()).not.toBe(0); // the contact is still the placeholder
+  write(shipped.replace("Your Company (placeholder)", "Acme Ltd").replace("privacy@example.com", "privacy@acme.test"));
+  expect(verify()).toBe(0);
 });
 
 test("doctor: APP_HOST unset fails the Deploy row with the command to run, and curl is not called", () => {

@@ -15,6 +15,7 @@ import { authChecks, writeAuthFixtures } from "./gate/checks/auth";
 import { firstDevChecks } from "./gate/checks/first-dev";
 import { formsChecks } from "./gate/checks/forms";
 import { guidedGate } from "./gate/checks/guided";
+import { legalChecks } from "./gate/checks/legal";
 import { marketingChecks } from "./gate/checks/marketing";
 import { paymentsChecks } from "./gate/checks/payments";
 import { secretsChecks } from "./gate/checks/secrets";
@@ -77,6 +78,7 @@ try {
     // that payments would change, and secrets runs last because it leaves `.env` rewritten. The auth checks hand the invite-only users to the allowlist checks.
     await staticChecks(ctx);
     const { port } = await firstDevChecks(ctx);
+    await legalChecks(ctx, { port });
     const invited = await authChecks(ctx, { port });
     await formsChecks(ctx, { port });
     await allowlistChecks(ctx, invited);

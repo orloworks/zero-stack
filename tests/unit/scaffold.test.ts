@@ -337,7 +337,7 @@ test("react, vue and solid --auth keep v0.1 output: sign-in/up only, an auth.ts 
 test("svelte --auth ships /settings with its loader, a plain composed auth.ts and the AGENTS.md note", async () => {
   const { dir, run } = authApp("svelte");
   await run();
-  expect(readdirSync(join(dir, "pages")).sort()).toEqual(["settings.server.ts", "settings.svelte", "sign-in.server.ts", "sign-in.svelte", "sign-up.server.ts", "sign-up.svelte"]);
+  expect(readdirSync(join(dir, "pages")).sort()).toEqual(["privacy.server.ts", "privacy.svelte", "settings.server.ts", "settings.svelte", "sign-in.server.ts", "sign-in.svelte", "sign-up.server.ts", "sign-up.svelte", "terms.server.ts", "terms.svelte"]);
   expect(JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).devDependencies).toMatchObject(ADMIN_TEST_DEV_DEPS); // tests/signed-in.ts imports these directly (#132)
   expect(readFileSync(join(dir, "auth.ts"), "utf8")).toStartWith("// Scaffold-owned by zero-stack"); // the notice is added by the pipeline; the composed text follows it
   expect(readFileSync(join(dir, "auth.ts"), "utf8").replace(/^\/\/ Scaffold-owned by zero-stack[^\n]*\n/, "")).toBe(
@@ -600,7 +600,7 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
       expect([fw, f, readFileSync(join(import.meta.dir, "../../template/auth", fw, "pages", f), "utf8").match(/<form\s+method="post"/g)?.length]).toEqual([fw, f, 1]);
 });
 
-// #144 part 3: in-app links are Void's <Link> (client navigation, typed hrefs); a raw <a> is only for another site (a new tab) or an API route. A full document
+// #144 part 3: in-app links are Void's <Link> (client navigation, typed hrefs); a raw <a> is only for another site (a new tab), an API route or a mailto: address. A full document
 // load is only for a new or ended session (sign-in, sign-up, sign-out) and the Stripe redirects. Every scaffold page names itself with head(); void.config.ts
 // adds the app's name once.
 test("svelte pages link with <Link>, reload only for a session change or Stripe, and each sets its title with head()", async () => {
@@ -611,7 +611,7 @@ test("svelte pages link with <Link>, reload only for a session change or Stripe,
     const reloads: string[] = [];
     for (const f of pages) {
       const src = readFileSync(join(dir, "pages", f), "utf8");
-      for (const [tag] of src.matchAll(/<a\b[^>]*>/g)) expect([f, tag, /target="_blank"|href="\/api\//.test(tag)]).toEqual([f, tag, true]);
+      for (const [tag] of src.matchAll(/<a\b[^>]*>/g)) expect([f, tag, /target="_blank"|href="\/api\/|href="mailto:/.test(tag)]).toEqual([f, tag, true]);
       if (/location\.(href\s*=|reload\(|assign\(|replace\()/.test(src)) reloads.push(f);
       if (f.endsWith("layout.svelte") || f === "index.svelte") continue; // index.svelte is create-void's own page
       expect([f, readFileSync(join(dir, "pages", f.replace(/\.svelte$/, ".server.ts")), "utf8").includes("export const head = defineHead(")]).toEqual([f, true]);

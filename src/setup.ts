@@ -64,6 +64,11 @@ export const STEPS: Step[] = [
     action: "Set `email.from` in `void.config.ts` to an address on your mail domain", verify: "test -f void.config.ts && ! grep -q noreply@example.com void.config.ts",
   },
   {
+    id: "data-controller", on: (c) => !!c.auth && c.framework === "svelte", title: "Name the data controller", who: "agent",
+    why: "The /privacy and /terms drafts name who is responsible for the app's personal data and how to reach them. `src/app/legal.ts` ships placeholders, and both pages are drafts the owner must review: they are not legal advice.",
+    action: "Ask the owner for their legal name and a privacy contact address, and set `CONTROLLER` in `src/app/legal.ts`", verify: "test -f src/app/legal.ts && ! grep -Eq '\\(placeholder\\)|privacy@example\\.com' src/app/legal.ts",
+  },
+  {
     id: "turnstile-widget", on: (c) => !!c.turnstile, title: "Create the Turnstile widget and store its secret", who: "agent",
     why: "Needs `jq` and the `cf` sign-in. Local dev uses Cloudflare's always-pass test keys, and `auth.ts` refuses to start with the test secret off localhost. The widget JSON stays in a shell variable (never a file), the secret goes straight into `void secret put`, and only the public site key is printed; it goes in the build shell of the deploy. If the put fails, do not create another widget: the site key is printed, so run `cf turnstile widgets rotate-secret <site key>` and put the new secret.",
     action: (c) => {

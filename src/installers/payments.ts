@@ -7,6 +7,7 @@ import { ADMIN_TEST_DEV_DEPS, SQLITE_TYPES, PAYMENTS_DEPS } from "../versions";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/payments/svelte");
 const ACCOUNT = "pages/settings.svelte";
+const TERMS = "pages/terms.svelte";
 
 // --payments on svelte: the plan declaration, the Stripe client, the billing module, the Billing page, the example gated route, the sandbox seed
 // script and the tests. The auth.ts, env.ts and .env parts come from the composers; the plugin's tables reach the migration through `void db generate`.
@@ -23,6 +24,17 @@ export function installPayments(dir: string, config: Pick<Config, "admin">): voi
     if (!ts.include.includes("scripts")) ts.include.push("scripts");
   });
   editFile(dir, ACCOUNT, (s) => replaceAnchor(s, "    <p>Signed in as {user.email}</p>\n", '    <p>Signed in as {user.email}</p>\n    <p><Link href="/billing">Billing</Link></p>\n', ACCOUNT));
+  // The Terms draft's price slot (#141): the plans' prices from the plan list, never from Stripe.
+  editFile(dir, TERMS, (s) => {
+    s = replaceAnchor(s, '  import { CONTROLLER } from "../src/app/legal";\n', '  import { CONTROLLER } from "../src/app/legal";\n  import { displayPrice, type Plan, PLANS } from "../src/plans";\n\n  // Typed, not inferred: with the app\'s plan list emptied, PLANS alone is never[].\n  const plans: readonly Plan[] = PLANS;\n', TERMS);
+    return replaceAnchor(s, "  <!-- zero-stack:terms-fees -->\n", `
+  <h2>Fees</h2>
+  <ul>
+    {#each plans as plan (plan.name)}<li>{plan.label}: {displayPrice(plan)}</li>{/each}
+  </ul>
+  <p>[To be written by the owner.]</p>
+`, TERMS);
+  });
   if (config.admin) installPaymentsAdmin(dir);
 }
 

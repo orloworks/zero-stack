@@ -168,7 +168,7 @@ step that fails or is stopped (Ctrl-C) skips to doctor; a cancel or no goes stra
 Starter is fixed to sqlite (D1). The add-ons are the wave 1 and 1b flags; each CLI flag has a
 matching prompt. `--auth` on react, vue and solid is unchanged from v0.1.x (D34) except the shared rate limit: the
 sign-in/sign-up pages, `void.config.ts` entry, alias, migration and `.env` below, plus a root
-`auth.ts` that only sets `rateLimit: { storage: "database" }` (a shared limit across Worker instances, #58 D3, one D1 write per auth request; the migration gains the rate-limit table). On svelte, `--auth` also gains an Account page and a fuller composed `auth.ts`. No `--ui none`; no API-only mode exists upstream.
+`auth.ts` that only sets `rateLimit: { storage: "database" }` (a shared limit across Worker instances, #58 D3, one D1 write per auth request; the migration gains the rate-limit table). On svelte, `--auth` also gains an Account page, a fuller composed `auth.ts`, and the `/privacy` and `/terms` drafts (#141): app-owned pages that open with a "Draft: not reviewed" banner and carry no legal wording, the data controller in `src/app/legal.ts` (app-owned; a placeholder `doctor` fails on), and `/privacy`'s data inventory `src/privacy-inventory.ts` (scaffold-owned, composed from the flags by `src/privacy.ts`: one entry per enabled add-on that stores data, saying what it stores and who processes it). With `--payments`, `/terms` lists each plan's price through `displayPrice(plan)` in `src/plans.ts`, which reads the plan list and never calls Stripe. No `--ui none`; no API-only mode exists upstream.
 
 ## Auth installer
 

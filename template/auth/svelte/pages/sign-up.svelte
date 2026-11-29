@@ -50,4 +50,5 @@
   </form>
   {/if}
   <Link href="/sign-in">Already have an account?</Link>
+  <p><Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms</Link></p>
 </main>
