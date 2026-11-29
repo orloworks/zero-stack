@@ -33,6 +33,10 @@ Run it without arguments in a terminal for prompts: after the project name it as
 must be new or empty; on any failure, a directory it created is deleted, and a pre-existing empty one
 is emptied. The CLI writes only inside that directory.
 
+In a terminal, after the scaffold it asks "Set up now?" (default yes): yes signs you in to Cloudflare, connects
+the app, runs the app's setup wizard and `bun run doctor`, then prints the agent handoff; no prints the handoff
+straight away. `--yes` turns every prompt off, as if there were no terminal.
+
 | Flag | Values | Notes |
 |---|---|---|
 | `--framework` | svelte (default), react, vue, solid | passthrough to create-void; every add-on below marked "Svelte only" needs svelte |

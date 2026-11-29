@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { FEATURE_LIST, validateFlags } from "../../src/flags";
+import { doctorResults } from "../../src/guided";
 import { authEnv } from "../../src/installers/auth";
 import { composeEnvTs } from "../../src/installers/env-ts";
 import { composeDoctor, composeSetupDoc, composeSetupSection, composeWizard, STEPS, stepsFor, writeSetupFiles } from "../../src/setup";
@@ -253,6 +254,23 @@ test("doctor: every row passes against passing CLIs, from a subdirectory, and ex
   expect(r.rows.every((l) => l.startsWith("PASS"))).toBe(true);
   expect(r.code).toBe(0);
   expect(r.calls).toContain("curl -fsS -o /dev/null https://app.example.com/");
+});
+
+// Guided init reads the real doctor's output: every step id gets its row's result, the local and remote rows map to no step.
+test("guided init maps the real doctor's PASS, FAIL and NOT CHECKED rows to exactly the right step ids", () => {
+  for (const c of [cfg(), cfg(ALL)]) {
+    const ids = stepsFor(c).map((s) => s.id);
+    // No secret listed and no APP_HOST: the secret and deploy rows FAIL, the rest PASS.
+    const mixed = doctorRun(c, { APP_HOST: "" }, "");
+    const want = Object.fromEntries(stepsFor(c).map((s) => [s.id, !s.verify.includes("secret list") && !s.verify.includes("<app-host>")]));
+    expect(Object.values(want)).toContain(true);
+    expect(Object.values(want)).toContain(false);
+    expect(doctorResults(c, mixed.out)).toEqual(want);
+    // A failed Cloudflare sign-in: step 1 FAIL, every later row NOT CHECKED, all not done.
+    const blocked = doctorRun(c, { CF_STATUS: "1" });
+    expect(blocked.rows.some((l) => l.startsWith("NOT CHECKED"))).toBe(true);
+    expect(doctorResults(c, blocked.out)).toEqual(Object.fromEntries(ids.map((id) => [id, false])));
+  }
 });
 
 test("doctor: no output of any command reaches the terminal", () => {

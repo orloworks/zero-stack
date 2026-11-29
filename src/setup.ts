@@ -20,6 +20,8 @@ export type Step = {
   click?: string[];
   exec?: string;
   capture?: string;
+  // Guided init runs this command itself, after the Cloudflare sign-in and before the wizard (it is not `exec`, which doctor reads as a sign-in).
+  beforeWizard?: string;
   // Cannot be proven by a command: the wizard never skips it and does not check it afterwards (the human confirms).
 };
 
@@ -38,7 +40,7 @@ export const STEPS: Step[] = [
   {
     id: "cloudflare-connect", on: () => true, title: "Connect the app to Cloudflare", who: "agent",
     why: "A new app has `.void/project.json` set to `platform: none`, and every `void secret` command refuses until a platform is saved. `void connect` saves it and pins the account. Not yet confirmed on a real account: that `void secret put` then works before the first deploy, on a Worker that does not exist yet. If it fails, the wizard reports the value as still to do instead of aborting; tell the owner.",
-    action: "`void connect --platform cloudflare`", verify: "grep -q cloudflare .void/project.json",
+    action: "`void connect --platform cloudflare`", verify: "grep -q cloudflare .void/project.json", beforeWizard: "void connect --platform cloudflare",
   },
   {
     id: "infisical-login", on: (c) => !!c.secrets, title: "Sign in to Infisical", who: "human",
