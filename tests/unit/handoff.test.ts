@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeAgentFiles } from "../../src/agent-files";
@@ -85,4 +86,17 @@ test("the first-deploy rule is word for word in the handoff, its prompt, and AGE
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
   writeAgentFiles(dir, c);
   expect(readFileSync(join(dir, "AGENTS.md"), "utf8").split(FIRST_DEPLOY_RULE)).toHaveLength(2);
+});
+
+// #173 changed AGENTS.md only by the rule paragraph. PRE_RULE is the sha256 of the every-flag AGENTS.md the code made before #173
+// (d697f11, the commit before #173).
+// Pins #173's 'only the rule changed' check: when AGENTS.md copy changes on purpose, recompute this from the new text.
+const PRE_RULE = "16e6c03dbe0e66832818c605484cf1eecbc8e93861fdc201644694ce1747b4f0";
+test("AGENTS.md differs from its pre-#173 text only by the rule and its blank line", () => {
+  const dir = mkTmp("zs-handoff-");
+  writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
+  writeAgentFiles(dir, cfg(ALL));
+  const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
+  expect(text).toContain(`\n\n${FIRST_DEPLOY_RULE}\n`);
+  expect(createHash("sha256").update(text.replace(`\n\n${FIRST_DEPLOY_RULE}`, "")).digest("hex")).toBe(PRE_RULE);
 });
