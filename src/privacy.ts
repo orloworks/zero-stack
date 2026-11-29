@@ -5,7 +5,7 @@ import type { Config, FeatureKey } from "./flags";
 // One line of the privacy data inventory: the add-on (its flag), what it stores, and who processes that data for the app.
 export type InventoryEntry = { addOn: string; label: string; stores: string; processor: string };
 
-// Each add-on that stores or passes on personal data, keyed by its flag. The other flags (tailwind, zod-rpc, account deletion, secrets) store none.
+// Each add-on that stores or passes on personal data, keyed by its flag. The other flags (tailwind, zod-rpc, account deletion, secrets, stats) store none.
 // Keep each line true to what the add-on's code does: the generated /privacy page shows exactly these lines for the enabled flags.
 export const INVENTORY: Partial<Record<FeatureKey, InventoryEntry>> = {
   auth: {

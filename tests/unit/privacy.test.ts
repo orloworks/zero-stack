@@ -3,7 +3,7 @@ import { FEATURE_LIST, validateFlags } from "../../src/flags";
 import { composeInventory, INVENTORY, inventoryFor } from "../../src/privacy";
 
 // The flags whose code stores or passes on personal data (#141), written out here rather than read from INVENTORY, so a new add-on that stores data fails
-// this test until it has an entry. tailwind, zod-rpc, account deletion and secrets store none.
+// this test until it has an entry. tailwind, zod-rpc, account deletion, secrets and stats (counts over existing rows) store none.
 const STORES = ["auth", "email", "turnstile", "inviteOnly", "admin", "storage", "payments", "marketing"] as const;
 
 // Every svelte permutation: each subset of the svelte flags, with its implied flags turned on.
