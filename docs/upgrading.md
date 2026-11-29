@@ -10,6 +10,8 @@ A svelte app made with a zero-stack that records a manifest has a `.zero-stack/`
 bunx github:orloworks/zero-stack#v<new-version> upgrade
 ```
 
+The `github:` form works for every tag, including those from before the npm package. A version published to npm also runs as `bunx create-zero-stack@<new-version> upgrade`.
+
 It scaffolds the new version with the flags the manifest recorded into `.zero-stack/upgrade-tmp` (removed afterwards) and prints one line per file it changed:
 
 - an untouched file is **replaced** by the new version;

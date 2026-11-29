@@ -7,16 +7,26 @@ tool, published without support promises.
 
 ## Requirements
 
-- [bun](https://bun.sh)
+- [bun](https://bun.sh), required: the CLI is a Bun script, also under `npm create`
 - Real Node `^24.22 || >=26.12` on `PATH` (Void needs it even when you run under bun)
 
 ## Usage
 
 ```sh
+bun create zero-stack my-app
+```
+
+`bun create zero-stack` runs the `create-zero-stack` package from npm; pin a release with `bun create zero-stack@<version> my-app`. `npm create zero-stack -- my-app --framework svelte` works too, with Bun on `PATH` (npm keeps flags before `--` for itself).
+
+Fallback, straight from this public GitHub repo at a release tag (no npm, and the only way to run releases from before the npm package):
+
+```sh
 bunx github:orloworks/zero-stack#v0.6.0 my-app
 ```
 
-It runs straight from this public GitHub repo at a release tag: no npm package, no login. Without `#<tag>` you get whatever is on `main`.
+Without `#<tag>` you get whatever is on `main`.
+
+Vite+ (1.8): `vp create create-zero-stack -- my-app --framework svelte`. Everything after `--` reaches zero-stack unchanged (`vp dlx -- create-zero-stack my-app --framework svelte`). Without the `--`, `vp create create-zero-stack my-app` fails with "unexpected argument `my-app`": `vp create` takes only the template name and its own options before `--` (Vite+ `guide/create.md`, "Template Options"; checked against `parseCreateArgs` in vite-plus 1.8.0). Not yet run end to end against the published package; the post-release check in `docs/release-checklist.md` settles it.
 
 Run it without arguments in a terminal for prompts: after the project name it asks for the framework
 (default svelte). Without a terminal and without `--framework` it builds svelte too. The target directory
