@@ -7,7 +7,7 @@ const mkTmp = tmpMaker();
 
 // Paths of a real `--framework svelte` scaffold with every flag (probe, 2026-11-24).
 const OWNED = [
-  "auth.ts", "docs/setup.md", "middleware/10.admin.ts", "db/schema/admin.ts", "db/schema/invites.ts",
+  "auth.ts", "docs/setup.md", "docs/browser-tests.md", "middleware/10.admin.ts", "db/schema/admin.ts", "db/schema/invites.ts",
   "pages/admin/admin.css", "pages/admin/audit.server.ts", "pages/admin/audit.svelte", "pages/admin/features.svelte", "pages/admin/index.svelte",
   "pages/admin/invites.svelte", "pages/admin/settings.server.ts", "pages/admin/users/[id].server.ts", "pages/admin/users/[id].svelte",
   "routes/admin/users.ts", "routes/api/admin/features/[feature].ts", "routes/api/admin/invites.ts", "routes/api/admin/users/[id]/sessions/[sessionId]/revoke.ts",
