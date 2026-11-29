@@ -42,6 +42,8 @@ export function installAuth(dir: string, config: Config): void {
   if (framework === "svelte") for (const d of ["src", "tests"]) cpSync(join(slice, d), join(dir, d), { recursive: true });
   // tests/signed-in.ts imports these directly; declared so a plain --auth app does not rely on Void's dependencies being hoisted.
   if (framework === "svelte") editJson(dir, "package.json", (pkg) => { Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS, SQLITE_TYPES); });
+  // Wherever a user can be deleted (#140): the app's deleteUserData (src/app/user-data.ts, app-owned), the wrapper both paths call, and its test.
+  if (config.accountDeletion || config.admin) cpSync(join(slice, "../../account-deletion/svelte"), dir, { recursive: true });
   if (config.accountDeletion) installAccountDeletion(dir, config);
   if (config.email) installEmail(dir);
   if (config.turnstile) installTurnstile(dir, config);

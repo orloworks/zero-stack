@@ -5,7 +5,7 @@ import type { AuditInput, Verb } from "./admin";
 // Guards and audits the Better Auth admin plugin's /admin/* endpoints. The plugin trusts user.role, which would go stale (a de-listed admin
 // would keep working until the session expires), so this runs first and decides from ADMIN_EMAILS, live, on every call.
 //   before: 404 unless the path is allowlisted and the signed-in user passes isAdmin now; then it is the only writer of user.role, so the plugin's
-//           own check (which reads the user fresh from the database) agrees; on remove-user, refuse self, then cancel billing and purge the user's files first (U1).
+//           own check (which reads the user fresh from the database) agrees; on remove-user, refuse self, then cancel billing, purge the user's files and delete the app's data first (U1).
 //   after:  a ban deletes the user's sessions once more (a racing sign-in); one audit entry for each successful change; a failed write answers 500 AUDIT_WRITE_FAILED (the change stands; the page shows a warning).
 // Not on the list, so refused with a 404 even for an admin: list-user-sessions (it returns raw session tokens; the pages read sessions server-side),
 // set-role, create-user, update-user, set-user-password, impersonate-user,
@@ -30,6 +30,8 @@ export type GuardOptions = {
   removeSubscriber?: (user: { id: string; email: string; emailVerified?: boolean | null }) => Promise<void>;
   // Cancels the user's Stripe subscriptions; given only with --payments. It throws the 500 itself, and runs ahead of the purge so a failure leaves the files too.
   cancelBilling?: (userId: string) => Promise<void>;
+  // Deletes the app's own per-user data (src/user-data.ts); runs last, after the purge, and throws the 500 itself, so a failure leaves the user, sessions and sign-in.
+  deleteUserData?: (userId: string) => Promise<void>;
 };
 
 type Pending = Pick<AuditInput, "actor" | "verb" | "target" | "detail" | "oldValue" | "newValue">;
@@ -96,6 +98,7 @@ export function adminGuard(opts: GuardOptions) {
                   throw new APIError("INTERNAL_SERVER_ERROR", { code: "STORAGE_PURGE_FAILED", message: "Could not delete the user's files." });
                 }
               }
+              await opts.deleteUserData?.(target.id);
               // O1: no target id, no email, no free text, so the row is correct whichever order the delete's own hooks run in.
               pending.set(ctx.context, { actor, verb, target: null, detail: `deleted user ${target.id}` });
               return;
