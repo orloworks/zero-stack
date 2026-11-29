@@ -1,69 +1,50 @@
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { auth } from "void/client";
+  import { onMount, tick } from "svelte";
+  import { Link, useForm } from "@void/svelte";
+  import type { Props } from "./reset-password.server";
 
-  // The token is read once, then dropped from the URL (history, shared URLs); a reload shows the expired state.
-  let token = "";
-  let view = $state<"loading" | "invalid" | "form">("loading");
-  let password = $state("");
-  let pending = $state(false);
-  let error = $state("");
-  let invalid = $state(false); // aria-invalid only for server-rejected input, not network failures
-  let headingEl: HTMLElement | undefined = $state();
+  let { token, invalid, error }: Props = $props();
+
+  // The token is in the address once, then dropped from it (history, shared URLs); a reload shows the expired state. The form carries it as a field.
+  onMount(() => history.replaceState(null, "", location.pathname));
+
+  // The form posts to the page's resetPassword action: through useForm once the page has loaded, as a plain POST before that or without JavaScript.
+  const form = useForm("/reset-password?resetPassword", { newPassword: "", token: "" }, { throwOnError: false });
+  let failed = $state(false); // the request itself failed (network, server error), not a refusal
   let alertEl: HTMLElement | undefined = $state();
-
-  onMount(() => {
-    const params = new URLSearchParams(location.search);
-    token = params.get("token") ?? "";
-    view = token && !params.get("error") ? "form" : "invalid";
-    history.replaceState(null, "", location.pathname);
-  });
-  $effect(() => {
-    if (view !== "loading") headingEl?.focus();
-  });
+  const message = $derived(failed || form.error ? "Something went wrong. Check your connection and try again." : error ? error.message || "Couldn't update the password." : "");
+  const refused = $derived(!failed && !form.error && !!error); // aria-invalid only for server-rejected input, not network failures
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    pending = true;
-    error = "";
-    invalid = false;
+    failed = false;
+    form.data.token = token;
     try {
-      const res = await auth.resetPassword({ newPassword: password, token });
-      if (!res.error) {
-        location.href = "/sign-in?reset=1";
-        return;
-      }
-      if (res.error.code === "INVALID_TOKEN") view = "invalid";
-      else {
-        error = res.error.message || "Couldn't update the password.";
-        invalid = true;
-      }
+      await form.post();
     } catch {
-      error = "Something went wrong. Check your connection and try again.";
+      failed = true;
     }
-    pending = false;
-    queueMicrotask(() => alertEl?.focus());
+    await tick();
+    alertEl?.focus();
   }
 </script>
 
 <svelte:head><meta name="referrer" content="no-referrer" /></svelte:head>
 
 <main>
-  {#if view === "loading"}
+  {#if invalid}
     <h1>Reset your password</h1>
-    <p role="status">Loading…</p>
-  {:else if view === "invalid"}
-    <h1 tabindex="-1" bind:this={headingEl}>Reset your password</h1>
     <p>This reset link has expired or was already used.</p>
-    <a href="/forgot-password">Request a new link</a>
+    <Link href="/forgot-password">Request a new link</Link>
   {:else}
-    <h1 tabindex="-1" bind:this={headingEl}>Choose a new password</h1>
-    <form onsubmit={submit}>
+    <h1>Choose a new password</h1>
+    <form method="post" action="/reset-password?resetPassword" onsubmit={submit}>
+      <input type="hidden" name="token" value={token} />
       <label for="new-password">New password</label>
-      <input id="new-password" bind:value={password} name="newPassword" type="password" autocomplete="new-password" minlength="8" required aria-invalid={invalid || undefined} aria-describedby={error ? "password-hint form-error" : "password-hint"} />
+      <input id="new-password" bind:value={form.data.newPassword} name="newPassword" type="password" autocomplete="new-password" minlength="8" required aria-invalid={refused || undefined} aria-describedby={message ? "password-hint form-error" : "password-hint"} />
       <p id="password-hint">At least 8 characters</p>
-      <button type="submit" disabled={pending}>{pending ? "Updating password…" : "Update password"}</button>
-      {#if error}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{error}</p>{/if}
+      <button type="submit" disabled={form.pending}>{form.pending ? "Updating password…" : "Update password"}</button>
+      {#if message}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{message}</p>{/if}
     </form>
   {/if}
 </main>

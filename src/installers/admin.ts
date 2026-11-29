@@ -2,7 +2,6 @@ import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, editJson, needKey, replaceAnchor } from "../anchor";
-import { signUpNotice } from "./invite-only";
 import { ADMIN_TEST_DEV_DEPS } from "../versions";
 import type { Config } from "../flags";
 
@@ -31,10 +30,7 @@ export function installAdmin(dir: string, config: Config): void {
   // The matcher behind ADMIN_EMAILS is the invite-only one (E5): one copy, one test.
   if (!config.inviteOnly) cpSync(join(template, "auth/invite-only/src/signup-allowlist.ts"), join(dir, "src/signup-allowlist.ts"));
   if (!config.inviteOnly) cpSync(join(template, "auth/invite-only/tests/signup-allowlist.test.ts"), join(dir, "tests/signup-allowlist.test.ts"));
-  // A listed address signs up with no session (#153, the admin-signup plugin in auth.ts): the page shows the invite-only notice instead of going to "/".
-  const page = "pages/sign-up.svelte";
-  if (!config.inviteOnly)
-    editFile(dir, page, (s) => signUpNotice(replaceAnchor(s, '      } else {\n        location.href = "/";\n', '      } else if (!res.data?.token) sent = true;\n      else {\n        location.href = "/";\n', page)));
+  // A listed address signs up with no session (#153, the admin-signup plugin in auth.ts): the sign-up action already shows the check-your-inbox notice for that.
 
   // The email test's second case signs up a real (unverified) user and asks for a reset: an invite-only admin app mails them a set-password link.
   if (config.inviteOnly) {
@@ -53,13 +49,13 @@ export function installAdmin(dir: string, config: Config): void {
   // Account page: an Admin link for admins and nothing for anyone else; it never says whether an unverified address is on the admin list (#153).
   editFile(dir, ACCOUNT_SERVER, (s) => {
     s = replaceAnchor(s, 'import { getUser } from "void/auth";\n', 'import { getUser } from "void/auth";\nimport { adminAccess } from "../src/admin";\n', ACCOUNT_SERVER);
-    return replaceAnchor(s, "defineHandler(() => ({ user: getUser() }));", "defineHandler(() => {\n  const user = getUser();\n  return { user, admin: adminAccess(user) };\n});", ACCOUNT_SERVER);
+    return replaceAnchor(s, "defineHandler((c) => ({ user: getUser(), outcome: outcome.get(c) }));", "defineHandler((c) => {\n  const user = getUser();\n  return { user, admin: adminAccess(user), outcome: outcome.get(c) };\n});", ACCOUNT_SERVER);
   });
   editFile(dir, ACCOUNT, (s) => {
-    s = replaceAnchor(s, "  let { user }: Props = $props();\n", "  let { user, admin }: Props = $props();\n", ACCOUNT);
+    s = replaceAnchor(s, "  let { user, outcome }: Props = $props();\n", "  let { user, admin, outcome }: Props = $props();\n", ACCOUNT);
     return replaceAnchor(s, "    <p>Signed in as {user.email}</p>\n", `    <p>Signed in as {user.email}</p>
     {#if admin === "admin"}
-      <p><a href="/admin">Admin</a></p>
+      <p><Link href="/admin">Admin</Link></p>
     {/if}
 `, ACCOUNT);
   });

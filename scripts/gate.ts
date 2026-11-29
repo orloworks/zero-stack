@@ -13,6 +13,7 @@ import { adminChecks } from "./gate/checks/admin";
 import { allowlistChecks } from "./gate/checks/allowlist";
 import { authChecks, writeAuthFixtures } from "./gate/checks/auth";
 import { firstDevChecks } from "./gate/checks/first-dev";
+import { formsChecks } from "./gate/checks/forms";
 import { marketingChecks } from "./gate/checks/marketing";
 import { paymentsChecks } from "./gate/checks/payments";
 import { secretsChecks } from "./gate/checks/secrets";
@@ -73,6 +74,7 @@ try {
     await staticChecks(ctx);
     const { port } = await firstDevChecks(ctx);
     const invited = await authChecks(ctx, { port });
+    await formsChecks(ctx, { port });
     await allowlistChecks(ctx, invited);
     await adminChecks(ctx);
     await paymentsChecks(ctx, { port });

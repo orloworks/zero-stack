@@ -17,7 +17,7 @@ async function submit() {
 <template>
   <main>
     <h1>Sign up</h1>
-    <form @submit.prevent="submit">
+    <form method="post" @submit.prevent="submit">
       <input v-model="name" name="name" placeholder="Name" required />
       <input v-model="email" name="email" type="email" placeholder="Email" required />
       <input v-model="password" name="password" type="password" placeholder="Password" minlength="8" required />

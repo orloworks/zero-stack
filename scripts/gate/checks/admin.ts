@@ -19,7 +19,8 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
     const addr = (n: string) => `${n}-${ts}@example.com`;
     const [boss, plain, owner2, owner3, victim, other] = [addr("boss"), addr("plain"), addr("owner2"), addr("owner3"), addr("victim"), addr("other")];
     const call = (b: string, method: string, path: string, cookie = "", body?: object) => h.request(path, { base: b, method, redirect: "manual", cookie, body });
-    const html = (b: string, path: string, cookie = "") => call(b, "GET", path, cookie).then(async (r) => ({ status: r.status, text: await r.text(), location: r.headers.get("location") }));
+    // Svelte's hydration markers (<!---->, as a <Link>'s children leave before its </a>) are dropped, so a check can match `>text</a>`.
+    const html = (b: string, path: string, cookie = "") => call(b, "GET", path, cookie).then(async (r) => ({ status: r.status, text: (await r.text()).replace(/<!--[^]*?-->/g, ""), location: r.headers.get("location") }));
     const sessionUser = (b: string, cookie: string) => fetch(`${b}/api/auth/get-session`, { headers: { cookie } }).then((r) => r.json() as Promise<any>).then((j) => j?.user ?? null);
     // A user with a session: a verified one signs in (in an invite-only app the set-password link verifies and sets the password); an unverified one only exists in an app that lets sign-in wait on mail.
     const mk = async (b: string, address: string, verified = true) => {
@@ -161,8 +162,9 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
       if (auditRows().length !== auditBefore) throw new Error("a refused revoke wrote an audit entry");
       if ((await call(b, "POST", revokeUrl(victimU.id, "no-such"), bossU.cookie)).status !== 404) throw new Error("revoke of an unknown session id was not 404");
       if ((await call(b, "POST", revokeUrl(victimU.id, before[0]!.id), plainU.cookie)).status !== 404) throw new Error("a non-admin's revoke was not 404");
+      const revokes = () => auditRows().filter((r) => r.verb === "revoke-session").length, revokedBefore = revokes(); // the forms check revoked one before this
       const revoke = await call(b, "POST", revokeUrl(victimU.id, before[0]!.id), bossU.cookie);
-      if (revoke.status !== 200 || sessionsOf().length !== before.length - 1 || auditRows().filter((r) => r.verb === "revoke-session").length !== 1) throw new Error(`revoke by id -> ${revoke.status}, ${sessionsOf().length} of ${before.length} sessions left`);
+      if (revoke.status !== 200 || sessionsOf().length !== before.length - 1 || revokes() !== revokedBefore + 1) throw new Error(`revoke by id -> ${revoke.status}, ${sessionsOf().length} of ${before.length} sessions left`);
       if ((await call(b, "POST", "/api/auth/admin/revoke-user-sessions", bossU.cookie, { userId: victimU.id })).status !== 200 || sessionsOf().length) throw new Error("revoke-user-sessions left a session");
       if (!auditRows().some((r) => r.verb === "revoke-session" && r.target_email === victim) || !auditRows().some((r) => r.verb === "revoke-sessions" && r.target_email === victim)) throw new Error("no audit entries for the revokes");
       console.log("gate: admin revoke one session then all; audit entries for both");
@@ -208,14 +210,15 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
       // Before-hooks run ahead of the endpoint's own checks: a cross-origin delete with the admin's cookie must be refused before the guard purges anything.
       const keep = await mk(b, addr("keep"));
       if (config.storage && (await upload(b, keep.cookie, "keep.txt", "keep")) !== 201) throw new Error("the kept user's upload failed");
+      const deletes = () => auditRows().filter((r) => r.verb === "delete-user").length, deletesBefore = deletes(); // the forms check deleted one before this
       const evil = await h.request("/api/auth/admin/remove-user", { base: b, method: "POST", body: { userId: keep.id }, origin: { foreign: "https://evil.test" }, cookie: bossU.cookie });
       if (evil.status !== 403) throw new Error(`a cross-origin remove-user -> ${evil.status}, expected 403`);
       if (!rows("user", "SELECT 1 FROM user WHERE id = ?", keep.id).length || (config.storage && !r2Keys().includes(`users/${keep.id}/keep.txt`))) throw new Error("a refused cross-origin remove-user purged files or deleted the user");
-      if (auditRows().some((r) => r.verb === "delete-user")) throw new Error("a refused cross-origin remove-user was audited");
+      if (deletes() !== deletesBefore) throw new Error("a refused cross-origin remove-user was audited");
       // B1: the plugin coerces userId, so an array must be refused by the guard (400) before the purge or the delete runs.
       const arr = await call(b, "POST", "/api/auth/admin/remove-user", bossU.cookie, { userId: [keep.id] });
       if (arr.status !== 400) throw new Error(`remove-user with an array userId -> ${arr.status}, expected 400`);
-      if (!rows("user", "SELECT 1 FROM user WHERE id = ?", keep.id).length || (config.storage && !r2Keys().includes(`users/${keep.id}/keep.txt`)) || auditRows().some((r) => r.verb === "delete-user")) throw new Error("an array-userId remove-user deleted, purged or was audited");
+      if (!rows("user", "SELECT 1 FROM user WHERE id = ?", keep.id).length || (config.storage && !r2Keys().includes(`users/${keep.id}/keep.txt`)) || deletes() !== deletesBefore) throw new Error("an array-userId remove-user deleted, purged or was audited");
 
       // Delete: the user row, sessions and files go; no audit entry holds the deleted email once the request is done; the delete itself is recorded without a target.
       const del = await mk(b, addr("doomed"));
@@ -235,7 +238,7 @@ export async function adminChecks(ctx: Ctx): Promise<void> {
       await noMail(doomed);
       if (rows("onboarding_step", "SELECT 1 FROM onboarding_step WHERE user_id = ?", del.id).length) throw new Error("onboarding rows survived the user's deletion");
       console.log("gate: admin delete removes the user's onboarding rows");
-      const entry = auditRows().find((r) => r.verb === "delete-user");
+      const entry = auditRows().find((r) => r.verb === "delete-user" && String(r.detail).includes(del.id));
       if (!entry || entry.target_user_id !== null || entry.target_email !== null || entry.actor_email !== boss || !String(entry.detail).includes(del.id)) throw new Error(`the delete audit entry is wrong: ${JSON.stringify(entry)}`);
       if (!auditRows().some((r) => r.verb === "ban" && r.target_email === null && r.detail === null && r.target_user_id === null)) throw new Error("the deleted user's earlier audit rows were not redacted to a null email and detail");
       if (!auditRows().some((r) => r.verb === "set-override" && r.target_email === null && r.detail === "example-feature")) throw new Error("deleting a user erased the feature name from their override entry");

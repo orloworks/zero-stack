@@ -1,47 +1,44 @@
 <script lang="ts">
-  import { auth } from "void/client";
+  import { tick } from "svelte";
+  import { Link, useForm } from "@void/svelte";
+  import type { Props } from "./sign-in.server";
 
-  let email = $state("");
-  let password = $state("");
-  let pending = $state(false);
-  let error = $state("");
-  let invalid = $state(false); // aria-invalid only for server-rejected input, not network failures
+  let { error }: Props = $props();
+
+  // The form posts to the page's signIn action: through useForm once the page has loaded, as a plain POST before that or without JavaScript.
+  const form = useForm("/sign-in?signIn", { email: "", password: "" }, { throwOnError: false });
+  let failed = $state(false); // the request itself failed (network, server error), not a refusal
   let alertEl: HTMLElement | undefined = $state();
+  const message = $derived(failed || form.error ? "Something went wrong. Check your connection and try again." : error ? error.message || "Sign in failed" : "");
+  const invalid = $derived(!failed && !form.error && !!error); // aria-invalid only for server-rejected input, not network failures
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
-    pending = true;
-    error = "";
-    invalid = false;
+    failed = false;
     try {
-      const res = await auth.signIn.email({ email, password });
-      if (res.error) {
-        error = res.error.message ?? "Sign in failed";
-        invalid = true;
-      } else {
-        location.href = "/";
-        return;
-      }
+      await form.post();
     } catch {
-      error = "Something went wrong. Check your connection and try again.";
+      failed = true;
     }
-    pending = false;
-    queueMicrotask(() => alertEl?.focus());
+    // Signed in: the action redirected to /. Load it as a new document so the whole page starts from the new session.
+    if (location.pathname === "/") return location.reload();
+    await tick();
+    alertEl?.focus();
   }
 </script>
 
 <main>
   <h1>Sign in</h1>
   <!-- zero-stack:sign-in-notice -->
-  <form onsubmit={submit}>
+  <form method="post" action="/sign-in?signIn" onsubmit={submit}>
     <label for="email">Email</label>
-    <input id="email" bind:value={email} name="email" type="email" autocomplete="email" required aria-invalid={invalid || undefined} aria-describedby={error ? "form-error" : undefined} />
+    <input id="email" bind:value={form.data.email} name="email" type="email" autocomplete="email" required aria-invalid={invalid || undefined} aria-describedby={message ? "form-error" : undefined} />
     <label for="password">Password</label>
-    <input id="password" bind:value={password} name="password" type="password" autocomplete="current-password" required aria-invalid={invalid || undefined} aria-describedby={error ? "form-error" : undefined} />
+    <input id="password" bind:value={form.data.password} name="password" type="password" autocomplete="current-password" required aria-invalid={invalid || undefined} aria-describedby={message ? "form-error" : undefined} />
     <!-- zero-stack:sign-in-forgot-link -->
     <!-- zero-stack:turnstile -->
-    <button type="submit" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
-    {#if error}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{error}</p>{/if}
+    <button type="submit" disabled={form.pending}>{form.pending ? "Signing in…" : "Sign in"}</button>
+    {#if message}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{message}</p>{/if}
   </form>
-  <a href="/sign-up">Create an account</a>
+  <Link href="/sign-up">Create an account</Link>
 </main>

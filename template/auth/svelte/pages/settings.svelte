@@ -1,15 +1,9 @@
 <script lang="ts">
+  import { Link, useForm } from "@void/svelte";
   import { auth } from "void/client";
   import type { Props } from "./settings.server";
 
-  let { user }: Props = $props();
-
-  let current = $state("");
-  let next = $state("");
-  let pending = $state(false);
-  let error = $state("");
-  let wrongCurrent = $state(false);
-  let done = $state(false);
+  let { user, outcome }: Props = $props();
 
   let signOutFailed = $state(false);
 
@@ -20,28 +14,32 @@
     if (!signOutFailed) window.location.href = "/sign-in";
   }
 
+  // Each form posts to its own action on this page: through useForm once the page has loaded, as a plain POST before that or without JavaScript.
+  const password = useForm("/settings?changePassword", { currentPassword: "", newPassword: "" }, { throwOnError: false });
+  let passwordFailed = $state(false);
+  const wrongCurrent = $derived(outcome?.passwordError?.code === "INVALID_PASSWORD");
+  const passwordMessage = $derived(
+    passwordFailed || password.error
+      ? "Something went wrong. Check your connection and try again."
+      : wrongCurrent
+        ? "Current password is incorrect."
+        : outcome?.passwordError
+          ? outcome.passwordError.message || "Couldn't update the password."
+          : "",
+  );
+
   async function changePassword(e: SubmitEvent) {
     e.preventDefault();
-    pending = true;
-    error = "";
-    wrongCurrent = false;
-    done = false;
+    passwordFailed = false;
     try {
-      const res = await auth.changePassword({ currentPassword: current, newPassword: next, revokeOtherSessions: true });
-      if (res.error) {
-        wrongCurrent = res.error.code === "INVALID_PASSWORD";
-        error = wrongCurrent ? "Current password is incorrect." : (res.error.message ?? "Couldn't update the password.");
-      } else {
-        current = "";
-        next = "";
-        done = true;
-      }
+      await password.post();
     } catch {
-      error = "Something went wrong. Check your connection and try again.";
-    } finally {
-      pending = false;
+      passwordFailed = true;
     }
   }
+  $effect(() => {
+    if (outcome?.changed) password.reset({ initial: true });
+  });
 </script>
 
 <main>
@@ -52,11 +50,11 @@
     {#if signOutFailed}<p role="alert">Couldn't sign out. Check your connection and try again.</p>{/if}
     <section aria-labelledby="change-password-title">
       <h2 id="change-password-title">Change password</h2>
-      <form onsubmit={changePassword}>
+      <form method="post" action="/settings?changePassword" onsubmit={changePassword}>
         <label for="current-password">Current password</label>
         <input
           id="current-password"
-          bind:value={current}
+          bind:value={password.data.currentPassword}
           name="currentPassword"
           type="password"
           autocomplete="current-password"
@@ -67,7 +65,7 @@
         <label for="new-password">New password</label>
         <input
           id="new-password"
-          bind:value={next}
+          bind:value={password.data.newPassword}
           name="newPassword"
           type="password"
           autocomplete="new-password"
@@ -76,15 +74,15 @@
           required
         />
         <p id="new-password-hint">At least 8 characters</p>
-        <button type="submit" disabled={pending}>{pending ? "Updating password…" : "Update password"}</button>
-        {#if error}<p id="change-password-error" role="alert">{error}</p>{/if}
-        {#if done}<p role="status">Password updated. Other devices have been signed out.</p>{/if}
+        <button type="submit" disabled={password.pending}>{password.pending ? "Updating password…" : "Update password"}</button>
+        {#if passwordMessage}<p id="change-password-error" role="alert">{passwordMessage}</p>{/if}
+        {#if outcome?.changed && !passwordMessage}<p role="status">Password updated. Other devices have been signed out.</p>{/if}
       </form>
     </section>
     <!-- zero-stack:account-deletion -->
   {:else}
     <h1 tabindex="-1">Account</h1>
     <p>Sign in to manage your account</p>
-    <a href="/sign-in">Sign in</a>
+    <Link href="/sign-in">Sign in</Link>
   {/if}
 </main>

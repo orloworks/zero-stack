@@ -1,46 +1,28 @@
 <script lang="ts">
+  import { useForm } from "@void/svelte";
   import type { Props } from "./unsubscribe.server";
 
-  // The page the unsubscribe link in a marketing mail opens. Edit the words freely; keep the posts to /api/lists/unsubscribe (no sign-in needed) and /api/lists/resubscribe.
-  let { token, list, label }: Props = $props();
+  // The page the unsubscribe link in a marketing mail opens. Edit the words freely; keep the posts to the page's leave action (no sign-in needed) and its again action.
+  let { token, list, label, done, again, error }: Props = $props();
 
-  let pending = $state(false);
-  let done = $state<"" | "list" | "all">("");
-  let error = $state("");
-  let again = $state("");
+  // Through useForm once the page has loaded, as a plain POST before that or without JavaScript (the pressed button sends its scope).
+  const leaving = useForm("/unsubscribe?leave", { token: "", list: "", scope: "all" }, { throwOnError: false });
+  const asking = useForm("/unsubscribe?again", { token: "", list: "", scope: "" }, { throwOnError: false });
+  let failed = $state(false); // the request itself failed (network, server error)
+  const pending = $derived(leaving.pending || asking.pending);
+  const message = $derived(failed || leaving.error || asking.error ? "Something went wrong. Check your connection and try again." : error);
 
-  async function post(path: string, body: Record<string, string>, query = "") {
-    const res = await fetch(path + query, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    return { ok: res.ok, message: ((await res.json().catch(() => ({}))) as { message?: string }).message ?? "" };
-  }
-
-  async function leave(scope: "list" | "all") {
-    pending = true;
-    error = again = "";
+  async function send(form: typeof leaving, scope: string) {
+    failed = false;
+    Object.assign(form.data, { token, list, scope });
     try {
-      const res = await post("/api/lists/unsubscribe", { scope }, `?token=${encodeURIComponent(token)}&list=${encodeURIComponent(list)}`);
-      if (res.ok) done = scope;
-      else error = "Couldn't unsubscribe. Try again.";
+      await form.post();
     } catch {
-      error = "Something went wrong. Check your connection and try again.";
-    } finally {
-      pending = false;
+      failed = true;
     }
   }
-
-  async function subscribeAgain() {
-    pending = true;
-    error = again = "";
-    try {
-      const res = await post("/api/lists/resubscribe", { token, list });
-      if (res.ok) again = res.message;
-      else error = res.message || "Couldn't send the confirmation mail. Try again later.";
-    } catch {
-      error = "Something went wrong. Check your connection and try again.";
-    } finally {
-      pending = false;
-    }
-  }
+  const leave = (e: SubmitEvent) => (e.preventDefault(), send(leaving, e.submitter instanceof HTMLButtonElement ? e.submitter.value : "all"));
+  const subscribeAgain = (e: SubmitEvent) => (e.preventDefault(), send(asking, done));
 </script>
 
 <main>
@@ -49,12 +31,21 @@
     <p role="status">You are unsubscribed{done === "all" ? " from everything" : label ? ` from ${label}` : ""}.</p>
     {#if label}
       <p>Changed your mind? We will mail you a link to confirm; nothing is sent until you press it.</p>
-      <button type="button" onclick={subscribeAgain} disabled={pending}>Subscribe again</button>
+      <form method="post" action="/unsubscribe?again" onsubmit={subscribeAgain}>
+        <input type="hidden" name="token" value={token} />
+        <input type="hidden" name="list" value={list} />
+        <input type="hidden" name="scope" value={done} />
+        <button type="submit" disabled={pending}>Subscribe again</button>
+      </form>
     {/if}
     {#if again}<p role="status">{again}</p>{/if}
   {:else}
-    {#if label}<p><button type="button" onclick={() => leave("list")} disabled={pending}>Unsubscribe from {label}</button></p>{/if}
-    <p><button type="button" onclick={() => leave("all")} disabled={pending}>Unsubscribe from everything</button></p>
+    <form method="post" action="/unsubscribe?leave" onsubmit={leave}>
+      <input type="hidden" name="token" value={token} />
+      <input type="hidden" name="list" value={list} />
+      {#if label}<p><button type="submit" name="scope" value="list" disabled={pending}>Unsubscribe from {label}</button></p>{/if}
+      <p><button type="submit" name="scope" value="all" disabled={pending}>Unsubscribe from everything</button></p>
+    </form>
   {/if}
-  {#if error}<p role="alert">{error}</p>{/if}
+  {#if message}<p role="alert">{message}</p>{/if}
 </main>

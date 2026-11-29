@@ -7,6 +7,7 @@ export default function SignUp() {
     <main>
       <h1>Sign up</h1>
       <form
+        method="post"
         onSubmit={(e) => {
           e.preventDefault();
           const f = new FormData(e.currentTarget);

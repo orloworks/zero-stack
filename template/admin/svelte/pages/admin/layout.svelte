@@ -34,7 +34,7 @@
         {/each}
       </ul>
     </nav>
-    <a href="/">Back to app</a>
+    <Link href="/">Back to app</Link>
   </header>
   {@render children()}
 </main>

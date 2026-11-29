@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { Link } from "@void/svelte";
   import type { Props } from "./billing.server";
 
   let { user, configured, plans, view }: Props = $props();
@@ -33,7 +34,7 @@
   <h1 tabindex="-1">Billing</h1>
   {#if !user || !view}
     <p>Sign in to manage billing</p>
-    <a href="/sign-in">Sign in</a>
+    <Link href="/sign-in">Sign in</Link>
   {:else}
     <section aria-labelledby="plan-title">
       <h2 id="plan-title">Your plan</h2>

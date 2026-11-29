@@ -1,16 +1,12 @@
 <script lang="ts">
+  import { Link } from "@void/svelte";
+  import { routeUrl } from "void/routes";
   import { ago } from "../../src/lib/admin-display";
   import type { Props } from "./audit.server";
 
   let { entries, user, page, pageSize, total, loadError }: Props = $props();
 
-  const href = (p: number) => {
-    const params = new URLSearchParams();
-    if (user) params.set("user", user);
-    if (p > 1) params.set("page", String(p));
-    const s = params.toString();
-    return s ? `/admin/audit?${s}` : "/admin/audit";
-  };
+  const href = (p: number) => routeUrl("/admin/audit", { query: { user: user || undefined, page: p > 1 ? p : undefined } });
   const from = $derived((page - 1) * pageSize + 1);
   const to = $derived(Math.min(page * pageSize, total));
 </script>
@@ -24,7 +20,7 @@
 </form>
 
 {#if loadError}
-  <p role="alert">Couldn't load the audit log. <a href={href(page)}>Retry</a></p>
+  <p role="alert">Couldn't load the audit log. <Link href={href(page)}>Retry</Link></p>
 {:else if entries.length === 0}
   <p>{user ? `No changes for ${user}.` : "No changes yet."}</p>
 {:else}
@@ -47,7 +43,7 @@
   </table>
   <nav class="paging" aria-label="Pages">
     <span>Showing {from}–{to} of {total}</span>
-    {#if page > 1}<a href={href(page - 1)}>Newer</a>{/if}
-    {#if to < total}<a href={href(page + 1)}>Older</a>{/if}
+    {#if page > 1}<Link href={href(page - 1)}>Newer</Link>{/if}
+    {#if to < total}<Link href={href(page + 1)}>Older</Link>{/if}
   </nav>
 {/if}

@@ -41,12 +41,18 @@ it("inputs are labelled, field errors are tied to their input, and success and e
   expect(detail).toContain('<label for="delete-confirm">');
   expect(detail).toMatch(/aria-describedby=\{del\.status === "error" \? "delete-error"/);
   expect(detail).toContain('id="delete-error" role="alert"');
-  for (const f of pages) for (const input of read(f).match(/<input\b[^>]*>/g) ?? []) expect([f, input]).toEqual([f, expect.stringMatching(/\bid=["{]/)]);
+  // A hidden input (the form's key for its action) has no label.
+  for (const f of pages) for (const input of (read(f).match(/<input\b[^>]*>/g) ?? []).filter((i) => !i.includes('type="hidden"'))) expect([f, input]).toEqual([f, expect.stringMatching(/\bid=["{]/)]);
   expect(detail).toContain('role="status"');
 });
 
-it("the delete button stays disabled until the typed email matches, ignoring case", () => {
-  expect(read(join(root, "pages/admin/users/[id].svelte"))).toContain("typed.trim().toLowerCase() !== user.email.toLowerCase()");
+it("the delete button waits for the typed email once the page runs, and the server checks it either way, ignoring case", () => {
+  const detail = read(join(root, "pages/admin/users/[id].svelte"));
+  expect(detail).toContain("(mounted && typed.trim().toLowerCase() !== user.email.toLowerCase())");
+  expect(detail).toContain('name="confirm"');
+  const server = read(join(root, "pages/admin/users/[id].server.ts"));
+  expect(server).toContain('.confirm ?? "").trim().toLowerCase() !== user.email.toLowerCase()');
+  expect(server).toContain("Type the email to confirm.");
 });
 
 it("keyboard focus is visible, tap targets are 44px on phones, status is never colour alone", () => {
