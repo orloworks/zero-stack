@@ -9,7 +9,9 @@ vi.mock("../src/app/features", () => ({ FEATURES: ["test-feature"], PLAN_FEATURE
 const { decide, FEATURES, featuresForPlan, PLAN_FEATURES } = await import("../src/access");
 const { dashboardUrl, STATUS } = await import("../src/admin-billing");
 
-const f = FEATURES[0];
+// A list, not a tuple, so the app's own feature type checks even when its list is empty.
+const declared: readonly (typeof FEATURES)[number][] = FEATURES;
+const f = declared[0];
 const snap = (global: "on" | "off" | "kill" | undefined, override: "on" | "off" | undefined, plan: string | null) =>
   ({ global: global ? { [f]: global } : {}, overrides: override ? { [f]: override } : {}, plan: featuresForPlan(plan) }) as never;
 

@@ -40,6 +40,10 @@ vi.mock("../src/app/plans", () => ({
 }));
 
 const { cancelSubscriptions, currentPlan, deleteSubscriptionRows, NEEDS_CARD, prepareUpgrade, requirePlan, syncStripeEvent } = await import("../src/billing");
+// "pro" at run time (the mock above), typed as the app's own plan names, which may differ or be none (a list, not a tuple, so an empty one types too).
+const { PLANS } = await import("../src/app/plans");
+const declared: readonly { name: (typeof PLANS)[number]["name"] }[] = PLANS;
+const PRO = declared[0].name;
 const sqlite = ((await import("void/db")) as unknown as { sqlite: { exec: (s: string) => void } }).sqlite;
 const setRows = (...rows: string[]) => sqlite.exec(`delete from subscription; ${rows.map((r) => `insert into subscription (id, plan, referenceId, stripeCustomerId, stripeSubscriptionId, status) values ${r};`).join(" ")}`);
 const c = () => ({ req: { raw: new Request("http://localhost/") } }) as never;
@@ -154,24 +158,24 @@ it("prepareUpgrade: a Stripe failure fails the request with BILLING_PREPARE_FAIL
 
 it("requirePlan: 401 signed out, 403 without an active plan, the user with one (past_due still counts), 500 when the database is down", async () => {
   session.user = null;
-  expect(await status(requirePlan(c(), "pro"))).toBe(401);
+  expect(await status(requirePlan(c(), PRO))).toBe(401);
   session.user = { id: "u1" };
   setRows();
-  expect(await status(requirePlan(c(), "pro"))).toBe(403);
+  expect(await status(requirePlan(c(), PRO))).toBe(403);
   for (const s of ["incomplete", "canceled", "unpaid"]) {
     setRows(`('s1', 'pro', 'u1', 'cus_1', 'sub_1', '${s}')`);
     expect([s, await status(requirePlan(c()))]).toEqual([s, 403]);
   }
   for (const s of ["active", "trialing", "past_due"]) {
     setRows(`('s1', 'PRO', 'u1', 'cus_1', 'sub_1', '${s}')`); // names compare lowercase
-    expect([s, await status(requirePlan(c(), "pro")), await currentPlan("u1")]).toEqual([s, 200, "pro"]);
+    expect([s, await status(requirePlan(c(), PRO)), await currentPlan("u1")]).toEqual([s, 200, "pro"]);
   }
   expect(await status(requirePlan(c(), "other" as never))).toBe(403);
   setRows(`('s1', 'pro', 'someone-else', 'cus_2', 'sub_2', 'active')`);
   expect(await status(requirePlan(c()))).toBe(403); // another user's plan is not yours
   session.down = true;
   vi.spyOn(console, "error").mockImplementation(() => {});
-  expect(await status(requirePlan(c(), "pro"))).toBe(500);
+  expect(await status(requirePlan(c(), PRO))).toBe(500);
   session.down = false;
 });
 
