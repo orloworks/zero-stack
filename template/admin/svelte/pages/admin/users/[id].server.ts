@@ -115,6 +115,9 @@ export const actions = {
     requireAdmin(c);
     const user = await findUser(target(c));
     if (!user) throw notFound();
+    // The typed email is checked here, so the page needs no script to guard the delete.
+    if (((await fields(c)).confirm ?? "").trim().toLowerCase() !== user.email.toLowerCase())
+      return outcome.set(c, { key: "delete", state: { status: "error", message: "Type the email to confirm." } });
     const r = await authCall(c, "/admin/remove-user", { userId: user.id });
     const state = stateOf(r, "Couldn't delete the user.");
     if (state.status === "error") return outcome.set(c, { key: "delete", state });

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { Link, useForm } from "@void/svelte";
+  import { onMount } from "svelte";
   import { routeUrl } from "void/routes";
   import { type ActionState, type Now, run, stateFor, UNAUDITED_WARNING } from "../../../src/lib/admin-action";
   import { SAVED } from "../../../src/lib/admin-display";
@@ -17,7 +18,7 @@
     session: useForm("/admin/users/[id]?revokeSession", { sessionId: "" }, o),
     sessions: useForm("/admin/users/[id]?revokeSessions", {}, o),
     ban: useForm("/admin/users/[id]?ban", { reason: "" }, o),
-    delete: useForm("/admin/users/[id]?remove", {}, o),
+    delete: useForm("/admin/users/[id]?remove", { confirm: "" }, o),
     override: useForm("/admin/users/[id]?override", { feature: "", state: "" }, o),
   };
   const now = $state<Now>({ busy: "", failed: "" });
@@ -32,6 +33,9 @@
   let revoking = $state("");
   let reason = $state("");
   let typed = $state("");
+  // The button waits for the typed email only once the page runs its script; without one the server checks it.
+  let mounted = $state(false);
+  onMount(() => (mounted = true));
 
   // svelte-ignore state_referenced_locally
   let choice = $state<Record<string, string>>(Object.fromEntries(features.map((f) => [f.name, f.override])));
@@ -192,12 +196,12 @@
     {#if ban.status === "done" || ban.status === "done-unaudited"}<p role="status">Banned {user.email}. Their sessions are ended.</p>{/if}
     {#if ban.status === "done-unaudited"}<p role="alert">{UNAUDITED_WARNING}</p>{/if}
     {#if ban.status === "error"}<p role="alert">{ban.message}</p>{/if}
-    <form method="post" action={`/admin/users/${user.id}?remove`} onsubmit={(e) => go(e, "delete", forms.delete, {})}>
+    <form method="post" action={`/admin/users/${user.id}?remove`} onsubmit={(e) => go(e, "delete", forms.delete, { confirm: typed })}>
       <p>Deletes {user.email}, their sessions and their uploaded files. This can't be undone.</p>
       <label for="delete-confirm">Type {user.email} to confirm</label>
-      <input id="delete-confirm" type="text" bind:value={typed} autocomplete="off" aria-describedby={del.status === "error" ? "delete-error" : undefined} aria-invalid={del.status === "error" || undefined} />
+      <input id="delete-confirm" type="text" name="confirm" bind:value={typed} autocomplete="off" aria-describedby={del.status === "error" ? "delete-error" : undefined} aria-invalid={del.status === "error" || undefined} />
       <p>
-        <button type="submit" disabled={typed.trim().toLowerCase() !== user.email.toLowerCase() || pending(del)}>
+        <button type="submit" disabled={(mounted && typed.trim().toLowerCase() !== user.email.toLowerCase()) || pending(del)}>
           {pending(del) ? "Deleting…" : "Delete user permanently"}
         </button>
       </p>

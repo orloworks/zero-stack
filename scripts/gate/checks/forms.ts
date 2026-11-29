@@ -30,7 +30,7 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     return action!;
   };
   // A JavaScript-off submit: urlencoded, no redirect followed. The answer's URL and Location may not carry any field that was sent.
-  const post = async (action: string, fields: Record<string, string>, o: { cookie?: string; origin?: "same" | "none" | typeof FOREIGN } = {}) => {
+  const post = async (action: string, fields: Record<string, string>, o: { cookie?: string; origin?: "same" | "none" | typeof FOREIGN; echo?: string } = {}) => {
     const res = await fetch(base + action, {
       method: "POST",
       redirect: "manual",
@@ -40,7 +40,7 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     });
     for (const url of [res.url, res.headers.get("location")].filter((u): u is string => !!u)) {
       const u = new URL(url, base);
-      for (const [k, v] of Object.entries(fields)) check(!u.searchParams.has(k) && !(v && decodeURIComponent(u.search).includes(v)), `${action}: the field ${k} is in ${url}`);
+      for (const [k, v] of Object.entries(fields)) if (k !== o.echo) check(!u.searchParams.has(k) && !(v && decodeURIComponent(u.search).includes(v)), `${action}: the field ${k} is in ${url}`);
     }
     return { res, text: await res.text(), cookie: cookieOf(res) };
   };
@@ -155,17 +155,18 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     const victimId = h.idOf(victim);
     // A non-admin's post is a 404 and a cross-origin one is refused, both changing nothing; the admin's lands (`state` changes, or `landed` holds) with one
     // audit entry. Void ignores the session cookie on a cross-origin POST, so the admin middleware answers its 404 before the action's own 403 can.
-    const adminAction = async (path: string, name: string, fields: Record<string, string>, verb: string, state: () => string, landed?: (r: Awaited<ReturnType<typeof post>>) => boolean) => {
+    // `echo`: the one field whose value the answer may carry (the delete's typed email, which the Users page then names as deleted).
+    const adminAction = async (path: string, name: string, fields: Record<string, string>, verb: string, state: () => string, landed?: (r: Awaited<ReturnType<typeof post>>) => boolean, echo?: string) => {
       const action = await formOf(path, name, Object.keys(fields), boss);
       const before = state(), n = audits(verb);
-      const no = await post(action, fields, { cookie: plainCookie });
+      const no = await post(action, fields, { cookie: plainCookie, echo });
       check(no.res.status === 404, `a non-admin POST to ${action} -> ${no.res.status}, expected 404`);
-      const evil = await post(action, fields, { cookie: boss, origin: FOREIGN });
+      const evil = await post(action, fields, { cookie: boss, origin: FOREIGN, echo });
       check([403, 404].includes(evil.res.status) && !evil.cookie, `a cross-origin POST to ${action} -> ${evil.res.status}, expected 403 or 404`);
-      const bare = await post(action, fields, { cookie: boss, origin: "none" });
+      const bare = await post(action, fields, { cookie: boss, origin: "none", echo });
       check(bare.res.status === 403 && !bare.cookie, `a POST with no Origin to ${action} -> ${bare.res.status}, expected 403`);
       check(state() === before && audits(verb) === n, `a refused POST to ${action} changed something`);
-      const ok = await post(action, fields, { cookie: boss });
+      const ok = await post(action, fields, { cookie: boss, echo });
       check([200, 303].includes(ok.res.status) && audits(verb) === n + 1 && (landed ? landed(ok) : state() !== before), `${action} -> ${ok.res.status}, ${audits(verb) - n} audit entries, or no change`);
       return ok;
     };
@@ -189,7 +190,15 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     const banned = () => rows("user", "SELECT banned FROM user WHERE id = ?", victimId);
     await adminAction(user, "ban", { reason: "gate form" }, "ban", banned);
     await adminAction(user, "unban", {}, "unban", banned);
-    await adminAction(user, "remove", {}, "delete-user", () => String(h.hasUser(victim)), (r) => r.res.status === 303 && !!r.res.headers.get("location")?.startsWith("/admin?deleted=") && !h.hasUser(victim));
+    // Delete works with JavaScript off: the button is enabled in the server's HTML and the action checks the typed email (a wrong or missing one changes nothing).
+    const deleteButton = /<button type="submit"[^>]*>\s*Delete user permanently/.exec((await html(user, boss)))?.[0] ?? "";
+    check(deleteButton && !/\sdisabled/.test(deleteButton), `the server-rendered Delete button is missing or disabled: ${deleteButton}`);
+    const deletes = audits("delete-user");
+    for (const confirm of [undefined, "", `not-${victim}`]) {
+      const no = await post(`${user}?remove`, confirm === undefined ? {} : { confirm }, { cookie: boss });
+      check(no.res.status === 200 && no.text.includes("Type the email to confirm.") && h.hasUser(victim) && audits("delete-user") === deletes, `a delete with confirm=${confirm} -> ${no.res.status}, no message, or the user is gone`);
+    }
+    await adminAction(user, "remove", { confirm: ` ${victim.toUpperCase()} ` }, "delete-user", () => String(h.hasUser(victim)), (r) => r.res.status === 303 && !!r.res.headers.get("location")?.startsWith("/admin?deleted=") && !h.hasUser(victim), "confirm");
 
     if (config.inviteOnly) {
       const invitee = `form-invitee-${ts}@forms.test`;
