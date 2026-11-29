@@ -5,7 +5,7 @@ import { type Href, routeUrl } from "void/routes";
 import { adminSwitches, FEATURES } from "../../../src/access";
 import { inviteState } from "../../../src/invite-state";
 import { progressFor, showOnboarding } from "../../../src/onboarding";
-import { deviceLabel, findUser, listSessions, isAdmin, notFound, recordAudit, requireAdmin, setPasswordLink, userStatus } from "../../../src/admin";
+import { deviceLabel, findUser, listSessions, isAdmin, notFound, recordAudit, requireAdmin, requireSameOrigin, setPasswordLink, userStatus } from "../../../src/admin";
 import { type Outcome, stateOf } from "../../../src/lib/admin-action";
 import { authCall, pageOutcome } from "../../../src/lib/auth-form";
 import { fields } from "../../../src/lib/fields";
@@ -52,19 +52,24 @@ const target = (c: CloudContext) => c.req.param("id") ?? "";
 const admin = (c: CloudContext, key: string, path: string, body: Record<string, string>, fallback?: string) =>
   authCall(c, path, body).then((r) => outcome.set(c, { key, state: stateOf(r, fallback) }));
 
+// Every action refuses a POST with no Origin (or a foreign one) before anything runs, as the routes do: Void's own check lets a request with no Origin,
+// Sec-Fetch-Site or Referer through.
 export const actions = {
   // One user's override of a feature: "default" | "on" | "off". The change and its audit entry are written in one batch, so it is never unaudited.
   override: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     const f = await fields(c);
     const out = await (await adminSwitches(c)).set({ feature: f.feature ?? "", userId: target(c), state: f.state });
     outcome.set(c, { key: `override:${f.feature ?? ""}`, state: stateOf(out, "Couldn't save the override.") });
   }),
   unban: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     await admin(c, "unban", "/admin/unban-user", { userId: target(c) });
   }),
   ban: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     const reason = ((await fields(c)).reason ?? "").trim();
     await admin(c, "ban", "/admin/ban-user", { userId: target(c), ...(reason && { banReason: reason }) });
@@ -72,6 +77,7 @@ export const actions = {
   // A reset link (a set-password link for an unverified user in an invite-only app). It runs on the server, so Better Auth's captcha, which guards the browser
   // route, is not in the way of an admin's own action. It says "requested", never "sent": Better Auth answers 200 even when the mail fails.
   sendLink: defineHandler(async (c) => {
+    requireSameOrigin(c);
     const me = requireAdmin(c);
     const user = await findUser(target(c));
     if (!user) throw notFound();
@@ -86,6 +92,7 @@ export const actions = {
   }),
   // One session, by id: the page never sees tokens. The token is looked up here and handed to the plugin (never internalAdapter.deleteSession: it skips the guard).
   revokeSession: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     const id = (await fields(c)).sessionId;
     const session = (await listSessions(target(c))).find((s) => s.id === id);
@@ -94,6 +101,7 @@ export const actions = {
   }),
   // Revoking your own sessions through the admin endpoint would end this one too, so for yourself it is "other sessions", the account call.
   revokeSessions: defineHandler(async (c) => {
+    requireSameOrigin(c);
     const me = requireAdmin(c);
     const mine = target(c) === me.id;
     const current = getSession()?.session.id;
@@ -103,6 +111,7 @@ export const actions = {
   }),
   // The delete goes to the Users page, which says who was deleted.
   remove: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     const user = await findUser(target(c));
     if (!user) throw notFound();

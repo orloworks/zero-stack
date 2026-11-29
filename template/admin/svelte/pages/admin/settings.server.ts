@@ -1,5 +1,5 @@
 import { defineHandler, defineHead, type InferProps } from "void";
-import { requireAdmin } from "../../src/admin";
+import { requireAdmin, requireSameOrigin } from "../../src/admin";
 import { type Outcome, stateOf } from "../../src/lib/admin-action";
 import { pageOutcome } from "../../src/lib/auth-form";
 import { fields } from "../../src/lib/fields";
@@ -39,13 +39,17 @@ export const loader = defineHandler(async (c) => {
 });
 
 // Save parses and validates the value against its declaration; reset goes back to the default. Each writes the change and its audit entry in one batch.
+// Every action refuses a POST with no Origin (or a foreign one) before anything runs, as the routes do: Void's own check lets a request with no Origin,
+// Sec-Fetch-Site or Referer through.
 export const actions = {
   save: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     const f = await fields(c);
     outcome.set(c, { key: f.key ?? "", state: stateOf(await adminSettings(c).set(f.key ?? "", f.value), "Couldn't save the setting.") });
   }),
   reset: defineHandler(async (c) => {
+    requireSameOrigin(c);
     requireAdmin(c);
     const f = await fields(c);
     outcome.set(c, { key: f.key ?? "", state: stateOf(await adminSettings(c).reset(f.key ?? ""), "Couldn't reset the setting.") });

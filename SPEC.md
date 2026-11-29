@@ -180,7 +180,10 @@ Auth through `authCall` (`src/lib/auth-form.ts`), which goes through `auth.handl
 hooks); the Turnstile widget's `cf-turnstile-response` field becomes the `x-captcha-response`
 header. The action's outcome reaches the re-run loader on the same request (`pageOutcome`), so a
 refusal shows on the page with or without JavaScript. Sign-in and sign-up redirect to `/` (303)
-and reload it after a script submit. Admin actions start with `requireAdmin` and answer through the
+and reload it after a script submit. Admin and marketing actions start with `requireSameOrigin` (Void's own check refuses a foreign
+Origin but passes a request with no Origin, Sec-Fetch-Site or Referer; auth actions rely on Better
+Auth's, which accepts such a request for request-password-reset and reset-password). Admin actions
+then call `requireAdmin` and answer through the
 same outcome (`stateOf` in `src/lib/admin-action.ts`). In-app links are Void's `<Link>` (with
 `routeUrl()` for built URLs); a full document load is kept only for sign-in, sign-up, sign-out and
 the Stripe redirects. Every scaffold page exports `head()` with its title, and the svelte

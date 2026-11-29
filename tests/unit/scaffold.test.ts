@@ -535,6 +535,7 @@ const storageApp = (config: Record<string, unknown>) => {
 // #144: a form with no method submits as a GET before the page has loaded its script, so its fields (passwords included) land in the URL. Every form on the
 // auth, Account, marketing, admin and invite pages is a plain POST to a named action of its own page (Void's <Form> renders no method, so it is not used),
 // and so is every button's formaction. The only GET forms are the admin searches, whose query is meant for the URL.
+const AUTH_PAGES = ["sign-in", "sign-up", "settings", "forgot-password", "reset-password"];
 test("every svelte auth, Account, marketing, admin and invite form posts to a named action of its own page", async () => {
   for (const flags of [{ inviteOnly: true }, { inviteOnly: false }]) {
     const { dir, run } = adminApp({ accountDeletion: true, turnstile: true, marketing: true, storage: true, payments: true, ...flags });
@@ -553,6 +554,8 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
         const [path, name] = m![1] ? [m![1], m![2]!] : [m![3]!.replace("${user.id}", "[id]"), m![4]!];
         expect([f, path]).toEqual([f, page.replace(/\/index$/, "")]);
         expect([f, name, server.includes(`\n  ${name}: defineHandler(`)]).toEqual([f, name, true]);
+        // Void's own check lets a POST with no Origin through; every non-auth action refuses it first (Better Auth checks the auth ones).
+        if (!AUTH_PAGES.includes(page)) expect([f, name, server.includes(`\n  ${name}: defineHandler(async (c) => {\n    requireSameOrigin(c);\n`)]).toEqual([f, name, true]);
       };
       for (const [tag] of src.matchAll(/<form\b[^>]*>/g)) {
         if (/^<form method="get" action="\/admin(\/audit)?" role="search">$/.test(tag)) continue;

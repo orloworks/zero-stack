@@ -1,4 +1,5 @@
 import { defineHandler, defineHead, type InferProps } from "void";
+import { requireSameOrigin } from "../src/admin";
 import { findList, unsubscribe } from "../src/consent";
 import { pageOutcome } from "../src/lib/auth-form";
 import { fields } from "../src/lib/fields";
@@ -17,8 +18,11 @@ export const loader = defineHandler((c) => {
 });
 
 // Both need no sign-in. The one-click route (POST /api/lists/unsubscribe) stays for mail apps; this is the page's own button.
+// Every action refuses a POST with no Origin (or a foreign one) before anything runs, as the routes do: Void's own check lets a request with no Origin,
+// Sec-Fetch-Site or Referer through.
 export const actions = {
   leave: defineHandler(async (c) => {
+    requireSameOrigin(c);
     const f = await fields(c);
     const list = f.list ?? "";
     // No list means every list, as for the one-click route.
@@ -28,6 +32,7 @@ export const actions = {
   }),
   // Mails a confirmation and confirms nothing by itself (src/list-requests.ts).
   again: defineHandler(async (c) => {
+    requireSameOrigin(c);
     const f = await fields(c);
     const out = resubscribeRequest(c, f);
     outcome.set(c, { token: f.token ?? "", list: f.list ?? "", done: f.scope === "all" ? "all" : "list", ...(out.ok ? { again: out.message } : { error: out.message }) });

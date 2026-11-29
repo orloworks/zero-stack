@@ -30,11 +30,12 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     return action!;
   };
   // A JavaScript-off submit: urlencoded, no redirect followed. The answer's URL and Location may not carry any field that was sent.
-  const post = async (action: string, fields: Record<string, string>, o: { cookie?: string; origin?: "same" | typeof FOREIGN } = {}) => {
+  const post = async (action: string, fields: Record<string, string>, o: { cookie?: string; origin?: "same" | "none" | typeof FOREIGN } = {}) => {
     const res = await fetch(base + action, {
       method: "POST",
       redirect: "manual",
-      headers: { "content-type": "application/x-www-form-urlencoded", origin: o.origin === FOREIGN ? FOREIGN.foreign : base, ...(o.cookie && { cookie: o.cookie }) },
+      // "none": no Origin, no Sec-Fetch-Site and no Referer, as a script or an old client sends (fetch here adds none of them).
+      headers: { "content-type": "application/x-www-form-urlencoded", ...(o.origin !== "none" && { origin: o.origin === FOREIGN ? FOREIGN.foreign : base }), ...(o.cookie && { cookie: o.cookie }) },
       body: new URLSearchParams(fields),
     });
     for (const url of [res.url, res.headers.get("location")].filter((u): u is string => !!u)) {
@@ -43,9 +44,16 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     }
     return { res, text: await res.text(), cookie: cookieOf(res) };
   };
-  const refused = async (action: string, fields: Record<string, string>, cookie?: string) => {
+  // A cross-origin POST is refused with 403 by Void. One with no Origin at all passes Void's check, so each action refuses it itself (requireSameOrigin, 403).
+  // `bare` "page": an auth form, where Better Auth's origin check refuses it (MISSING_OR_NULL_ORIGIN) and the page shows the error. Callers check nothing changed.
+  // "accepted": Better Auth takes this endpoint's call with no Origin (the caller checks what it did instead).
+  const refused = async (action: string, fields: Record<string, string>, cookie?: string, bare: "403" | "page" | "accepted" = "403") => {
     const r = await post(action, fields, { cookie, origin: FOREIGN });
     check(r.res.status === 403 && !r.cookie, `a cross-origin POST to ${action} -> ${r.res.status}${r.cookie ? " with a cookie" : ""}, expected 403`);
+    if (bare === "accepted") return;
+    const n = await post(action, fields, { cookie, origin: "none" });
+    const ok = bare === "403" ? n.res.status === 403 : n.res.status === 200 && n.text.includes('role="alert"');
+    check(ok && !n.cookie, `a POST with no Origin to ${action} -> ${n.res.status}${n.cookie ? " with a cookie" : ""}, expected ${bare === "403" ? "403" : "the page's refusal"}`);
   };
   const captcha: Record<string, string> = config.turnstile ? { "cf-turnstile-response": DUMMY_TOKEN } : {};
   const sessionUser = async (cookie: string) => ((await fetch(`${base}/api/auth/get-session`, { headers: { cookie } }).then((r) => r.json())) as { user?: { email?: string } } | null)?.user?.email;
@@ -58,7 +66,7 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
   const signUp = await formOf("/sign-up", "signUp", upFields);
   const fresh = `form-up-${ts}@${domain}`;
   const upBody: Record<string, string> = { name: "Form", email: fresh, ...(config.inviteOnly ? {} : { password: GATE_PW }), ...captcha };
-  await refused(signUp, upBody);
+  await refused(signUp, upBody, undefined, "page");
   check(!h.hasUser(fresh), "a cross-origin sign-up made a user");
   if (config.turnstile) {
     const r = await post(signUp, { ...upBody, "cf-turnstile-response": "" });
@@ -73,7 +81,7 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
   await h.makeUser(member, { password: GATE_PW, base, requireSignIn: true });
   const wrong = await post(signIn, { email: member, password: "not-the-password", ...captcha });
   check(wrong.res.status === 200 && wrong.text.includes('role="alert"') && !wrong.cookie, `a wrong-password sign-in -> ${wrong.res.status}, no alert, or a cookie`);
-  await refused(signIn, { email: member, password: GATE_PW, ...captcha });
+  await refused(signIn, { email: member, password: GATE_PW, ...captcha }, undefined, "page");
   const inn = await post(signIn, { email: member, password: GATE_PW, ...captcha });
   check(inn.res.status === 303 && inn.res.headers.get("location") === "/" && (await sessionUser(inn.cookie)) === member, `sign-in -> ${inn.res.status} ${inn.res.headers.get("location")}, or no session`);
   let cookie = inn.cookie;
@@ -82,7 +90,10 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
 
   if (config.email) {
     const forgot = await formOf("/forgot-password", "requestReset", ["email"]);
-    await refused(forgot, { email: member, ...captcha });
+    await refused(forgot, { email: member, ...captcha }, undefined, "accepted");
+    // Better Auth's request-password-reset checks no Origin on a cookie-less call: one with none gets the neutral answer (an unknown address, so no mail).
+    const bareForgot = await post(forgot, { email: `form-nobody-${ts}@example.com`, ...captcha }, { origin: "none" });
+    check(bareForgot.res.status === 200 && bareForgot.text.includes("If an account exists for that email"), `a reset request with no Origin -> ${bareForgot.res.status}, expected Better Auth's neutral answer`);
     check(!(await h.mailUrl("Reset your password", member, base)), "a cross-origin reset request mailed a link");
     const asked = await post(forgot, { email: member, ...captcha });
     check(asked.res.status === 200 && asked.text.includes("If an account exists for that email"), `forgot-password -> ${asked.res.status} without the neutral answer`);
@@ -95,7 +106,10 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
     const reset = await formOf(resetPath, "resetPassword", ["token", "newPassword"]);
     check(!reset.includes(token), "the reset form's action carries the token");
     const next = "gate-form-password-2";
-    await refused(reset, { token, newPassword: next });
+    await refused(reset, { token, newPassword: next }, undefined, "accepted");
+    // The same for reset-password: with no Origin the token is judged (an unknown one here, so nothing changes).
+    const bareReset = await post(reset, { token: "no-such-token", newPassword: next }, { origin: "none" });
+    check(bareReset.res.status === 200 && bareReset.text.includes("This reset link has expired or was already used."), `a reset with no Origin -> ${bareReset.res.status}, expected the expired-link state`);
     const done = await post(reset, { token, newPassword: next });
     check(done.res.status === 303 && done.res.headers.get("location") === "/sign-in?reset=1", `reset-password -> ${done.res.status} ${done.res.headers.get("location")}`);
     const again = await post(reset, { token, newPassword: "gate-form-password-3" });
@@ -109,7 +123,7 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
   // ---- Account: change password and delete account ----
   const change = await formOf("/settings", "changePassword", ["currentPassword", "newPassword"], cookie);
   const newer = "gate-form-password-4";
-  await refused(change, { currentPassword: password, newPassword: newer }, cookie);
+  await refused(change, { currentPassword: password, newPassword: newer }, cookie, "page");
   const bad = await post(change, { currentPassword: "not-the-password", newPassword: newer }, { cookie });
   check(bad.res.status === 200 && bad.text.includes("Current password is incorrect."), `a wrong current password -> ${bad.res.status} without its message`);
   check((await h.authPost("/api/auth/sign-in/email", { email: member, password }, base)).ok, "a refused change (cross-origin or wrong password) changed the password");
@@ -119,7 +133,7 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
   cookie = changed.cookie;
   if (config.accountDeletion) {
     const del = await formOf("/settings", "deleteAccount", ["password"], cookie);
-    await refused(del, { password: newer }, cookie);
+    await refused(del, { password: newer }, cookie, "page");
     const no = await post(del, { password: "not-the-password" }, { cookie });
     check(no.res.status === 200 && no.text.includes("Incorrect password.") && h.hasUser(member), `a wrong deletion password -> ${no.res.status}, no message, or the account is gone`);
     const gone = await post(del, { password: newer }, { cookie });
@@ -148,6 +162,8 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
       check(no.res.status === 404, `a non-admin POST to ${action} -> ${no.res.status}, expected 404`);
       const evil = await post(action, fields, { cookie: boss, origin: FOREIGN });
       check([403, 404].includes(evil.res.status) && !evil.cookie, `a cross-origin POST to ${action} -> ${evil.res.status}, expected 403 or 404`);
+      const bare = await post(action, fields, { cookie: boss, origin: "none" });
+      check(bare.res.status === 403 && !bare.cookie, `a POST with no Origin to ${action} -> ${bare.res.status}, expected 403`);
       check(state() === before && audits(verb) === n, `a refused POST to ${action} changed something`);
       const ok = await post(action, fields, { cookie: boss });
       check([200, 303].includes(ok.res.status) && audits(verb) === n + 1 && (landed ? landed(ok) : state() !== before), `${action} -> ${ok.res.status}, ${audits(verb) - n} audit entries, or no change`);
