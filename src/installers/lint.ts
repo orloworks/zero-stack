@@ -19,6 +19,7 @@ const zeroStack = {
         "typescript/no-unsafe-member-access": "off",
         "typescript/no-unsafe-return": "off",
         "typescript/no-unsafe-type-assertion": "off",
+        "typescript/no-unnecessary-type-assertion": "off", // its fix strips the \`as any\` that loosens a fake, then the test fails the type check
         "quality/no-chained-type-assertions": "off",
         // fakes read rows back loosely and stand in for objects and requests; a helper stays beside the case that owns it
         "quality/no-unknown-returns": "off",
@@ -29,15 +30,20 @@ const zeroStack = {
       },
     },
   ],
-};
+} satisfies OxlintConfig; // keeps "off" a rule value, not a string, for the type check
 
 `;
+
+const CF_IMPORT = 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";';
 
 // Runs for every framework: create-void 1.12's lint block extends Cloudflare's config, which the generated code would not pass as is.
 export function installLint(dir: string): void {
   const f = "vite.config.ts";
   editFile(dir, f, (s) => {
     s = replaceAnchor(s, "export default defineConfig(", `${LAYER}export default defineConfig(`, f);
-    return replaceAnchor(s, "extends: [cloudflare],", "extends: [cloudflare, zeroStack],", f);
+    s = replaceAnchor(s, "extends: [cloudflare],", "extends: [cloudflare, zeroStack],", f);
+    s = replaceAnchor(s, CF_IMPORT, `${CF_IMPORT}\nimport type { OxlintConfig } from "vite-plus/lint";`, f);
+    // Cloudflare's config already lists type-aware rules (no-floating-promises, no-unsafe-*); this turns on the full type check, tests and config included.
+    return replaceAnchor(s, "lint: {", "lint: {\n    options: { typeAware: true, typeCheck: true },", f);
   });
 }

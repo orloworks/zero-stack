@@ -820,6 +820,8 @@ test("the lint layer extends Cloudflare's config with zero-stack's rules, and a 
   const vite = readFileSync(join(dir, "vite.config.ts"), "utf8");
   expect(vite).toContain("extends: [cloudflare, zeroStack],");
   expect(vite.indexOf("const zeroStack = {")).toBeLessThan(vite.indexOf("export default defineConfig("));
+  expect(vite).toContain('import type { OxlintConfig } from "vite-plus/lint";');
+  expect(vite).toContain("lint: {\n    options: { typeAware: true, typeCheck: true },\n    extends: [cloudflare, zeroStack],");
   for (const rule of ['"no-console": "off"', 'curly: "off"', '"@nkzw/no-instanceof": "off"', '"typescript/no-unsafe-call": "off"', 'files: ["tests/**", "**/*.test.ts"]']) expect(vite).toContain(rule);
   expect(() => installLint(dir)).toThrow(/Anchor "extends: \[cloudflare\],"/); // run twice: the anchor is gone
   writeFileSync(join(dir, "vite.config.ts"), 'export default defineConfig({\n  lint: {},\n});\n');

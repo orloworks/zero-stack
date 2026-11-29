@@ -112,7 +112,7 @@ function guardClient(o: { sessions?: string[]; expireFails?: boolean; createFail
   };
   return { client, made, keys, calls };
 }
-const guardUser = (extra: object = {}) => ({ id: "u9", email: "u9@example.com", name: "U9", ...extra });
+const guardUser = (extra: Partial<Parameters<typeof prepareUpgrade>[1]> = {}): Parameters<typeof prepareUpgrade>[1] => ({ id: "u9", email: "u9@example.com", name: "U9", ...extra });
 const prepareCode = (p: Promise<unknown>) => p.then(() => "ok", (e: unknown) => (e as { body?: { code?: string } }).body?.code);
 
 it("prepareUpgrade: two first upgrades at once make one customer (one idempotency key, with metadata.userId) and store the same id", async () => {

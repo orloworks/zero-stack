@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anchorError, editFile, editJson, needKey, replaceAnchor } from "../anchor";
 import type { Config } from "../flags";
-import { ADMIN_TEST_DEV_DEPS, PAYMENTS_DEPS } from "../versions";
+import { ADMIN_TEST_DEV_DEPS, SQLITE_TYPES, PAYMENTS_DEPS } from "../versions";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/payments/svelte");
 const ACCOUNT = "pages/settings.svelte";
@@ -14,7 +14,7 @@ export function installPayments(dir: string, config: Pick<Config, "admin">): voi
   cpSync(here, dir, { recursive: true, force: false, errorOnExist: true });
   editJson(dir, "package.json", (pkg) => {
     Object.assign(needKey(pkg, "dependencies", "package.json"), PAYMENTS_DEPS);
-    Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS); // tests/billing.test.ts runs on in-memory SQLite
+    Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS, SQLITE_TYPES); // tests/billing.test.ts runs on in-memory SQLite
     Object.assign(needKey(pkg, "scripts", "package.json"), { "stripe:seed": "bun scripts/stripe-seed.ts" });
   });
   // create-void's tsconfig `include` lists directories, so tsc (verify) skips scripts/ unless it is added (--secrets may have added it already).
