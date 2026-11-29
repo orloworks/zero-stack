@@ -841,8 +841,9 @@ test("svelte --stats ships the stats module, its test and the Overview page, put
   expect(read("pages/admin/layout.svelte")).toContain('{ href: "/admin/overview", label: "Overview" },\n    { href: "/admin", label: "Users" },\n    { href: "/admin/invites", label: "Invites" },');
   expect(read("src/stats.ts")).toContain(`export const ZERO_STACK = ${JSON.stringify(JSON.parse(readFileSync("package.json", "utf8")).version)};`);
   expect(read("src/stats.ts")).not.toContain("__ZERO_STACK__");
-  for (const t of ["zero-stack:stats-sections"]) expect(read("src/stats.ts")).toContain(t);
+  for (const t of ["zero-stack:stats-sections", "zero-stack:stats-keys"]) expect(read("src/stats.ts")).toContain(t);
   expect(read("pages/admin/overview.svelte")).toContain("zero-stack:stats-tables");
+  expect([existsSync(join(on.dir, "tests/stats-marketing.test.ts")), read("src/stats.ts").includes("marketing"), read("pages/admin/overview.svelte").includes("Mailing lists")]).toEqual([false, false, false]); // no --marketing
   // #190: the route's rate limit binding (its own namespace per app), the optional secret in env.ts and a random dev value in .env.
   expect(read("void.config.ts")).toContain(`"cloudflare": { "ratelimits": [{ "name": "STATS_RATE_LIMIT", "namespace_id": "${rateLimitNamespace(cfg.name)}", "simple": { "limit": 30, "period": 60 } }] },`);
   expect(read("env.ts")).toContain('  STATS_SECRET: string().default(""),');
@@ -855,6 +856,24 @@ test("svelte --stats ships the stats module, its test and the Overview page, put
   for (const f of ["void.config.ts", "env.ts", ".env"]) expect([f, existsSync(join(off.dir, f)) && readFileSync(join(off.dir, f), "utf8").includes("STATS_")]).toEqual([f, false]);
   expect(readFileSync(join(off.dir, "pages/admin/layout.svelte"), "utf8")).not.toContain("Overview");
   expect(readFileSync(join(off.dir, "AGENTS.md"), "utf8")).not.toContain("## Stats");
+});
+
+// #192: with --marketing the stats module reads the consent module's consentStats, the walk takes the list keys, and the Overview gets the Mailing lists tables.
+test("svelte --stats --marketing adds the marketing section, its test and its tables, and keeps each anchor for the next section", async () => {
+  const on = adminApp({ stats: true, turnstile: true, marketing: true });
+  await on.run();
+  const read = (f: string) => readFileSync(join(on.dir, f), "utf8");
+  expect([existsSync(join(on.dir, "tests/stats-marketing.test.ts")), scaffoldOwned("tests/stats-marketing.test.ts")]).toEqual([true, true]);
+  const stats = read("src/stats.ts");
+  expect(stats).toContain('    marketing: await (await import("./consent")).consentStats(now),\n    // zero-stack:stats-sections\n');
+  expect(stats).toContain('import { LISTS } from "./app/lists";');
+  expect(stats).toMatch(/"unsubscribed30d", \.\.\.\(LISTS as readonly ListDecl\[\]\)\.map\(\(l\) => l\.name\)\]\) KEYS\.add\(k\);\n\/\/ zero-stack:stats-keys\n/);
+  const page = read("pages/admin/overview.svelte");
+  for (const t of ["<caption>Mailing lists</caption>", "{#each Object.entries(stats.marketing.lists) as [list, n] (list)}", "Unsubscribed in the last 30 days", "<!-- zero-stack:stats-tables -->"]) expect([t, page.includes(t)]).toEqual([t, true]);
+  expect(read("tests/stats.test.ts")).toContain('vi.mock("../src/consent"');
+  expect(read("src/consent.ts")).toContain("export async function consentStats(");
+  // The section reads no table itself: only through the consent module.
+  expect(stats).not.toMatch(/from\(consent|consentTable|@schema/);
 });
 
 // #190: the stats route's only credential is the secret. It and the modules it imports read no session, cookie or Origin.

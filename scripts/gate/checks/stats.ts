@@ -97,6 +97,7 @@ export async function statsChecks(ctx: Ctx): Promise<void> {
     const people = h.withDb("user", (d) => d.query("SELECT id, email FROM user").all() as { id: string; email: string }[], { readonly: true });
     for (const p of people) for (const v of [p.id, p.email]) check(!text.includes(v), "the stats response holds a user's id or email");
     check(report.users.total === people.length, `the stats response says ${report.users.total} users, the table has ${people.length}`);
+    if (config.marketing) await marketingStatsChecks(ctx, { b, ts, check, api: () => api(`Bearer ${secret}`), overview: async () => (await page(bossCookie)).text });
     // Empty in .env, after a restart: the right value is a 404 too (a fresh deploy is closed by default). Before the burst: the dev limiter's count
     // survives a restart.
     const e = await h.restart(original, { ADMIN_EMAILS: boss, STATS_SECRET: "" });
@@ -113,4 +114,45 @@ export async function statsChecks(ctx: Ctx): Promise<void> {
     h.withDb("user", (d) => { for (const id of seeded) d.run("DELETE FROM user WHERE id = ?", [id]); });
     writeFileSync(envFile, original);
   }
+}
+
+// #192, --stats --marketing: a subscribe, a confirm and an unsubscribe move the newsletter's counts, the confirmed subscribers and the 30-day unsubscribes,
+// by exactly one each, the same over the route and on the Overview.
+type Marketing = { lists: Record<string, { confirmed: number; pending: number }>; subscribers: number; unsubscribed30d: number };
+type MarketingOpts = { b: string; ts: number; check: (ok: unknown, what: string) => void; api: () => Promise<Response>; overview: () => Promise<string> };
+async function marketingStatsChecks({ h }: Ctx, { b, ts, check, api, overview }: MarketingOpts): Promise<void> {
+  const email = `stats-sub-${ts}@example.com`, LIST = "newsletter";
+  const read = async (what: string) => {
+    const r = await api();
+    check(r.status === 200, `${what}: GET /api/stats -> ${r.status}`);
+    const m = (await r.json()).marketing as Marketing;
+    check(m?.lists?.[LIST], `${what}: the stats response has no marketing.lists.${LIST}`);
+    const text = await overview();
+    const row = new RegExp(`<td>${LIST}</td>\\s*<td>(\\d+)</td>\\s*<td>(\\d+)</td>`).exec(text);
+    const total = (label: string) => Number(new RegExp(`>${label}</td>\\s*<td>(\\d+)</td>`).exec(text)?.[1] ?? NaN);
+    check(text.includes("<caption>Mailing lists</caption>") && row, `${what}: the Overview has no Mailing lists row for ${LIST}`);
+    const shown = { confirmed: Number(row![1]), pending: Number(row![2]), subscribers: total("Confirmed on at least one list"), unsubscribed30d: total("Unsubscribed in the last 30 days") };
+    const sent = { ...m.lists[LIST]!, subscribers: m.subscribers, unsubscribed30d: m.unsubscribed30d };
+    check(JSON.stringify(shown) === JSON.stringify(sent), `${what}: the Overview shows ${JSON.stringify(shown)}, the route ${JSON.stringify(sent)}`);
+    return sent;
+  };
+  const moved = (from: Awaited<ReturnType<typeof read>>, to: typeof from, by: Partial<typeof from>, what: string) => {
+    const delta = Object.fromEntries(Object.keys(from).map((k) => [k, to[k as keyof typeof from] - from[k as keyof typeof from]]));
+    const want = { confirmed: 0, pending: 0, subscribers: 0, unsubscribed30d: 0, ...by };
+    check(JSON.stringify(delta) === JSON.stringify(want), `${what}: the counts moved by ${JSON.stringify(delta)}, expected ${JSON.stringify(want)}`);
+  };
+  const start = await read("before");
+  check((await h.request("/api/lists/subscribe", { base: b, body: { email, list: LIST }, captcha: true })).status === 200, "the stats subscribe was not 200");
+  const [link] = await h.waitMails("Confirm your subscription", email, 1, b, "/confirm");
+  check(link, "no confirmation mail for the stats subscriber");
+  const pending = await read("after a subscribe");
+  moved(start, pending, { pending: 1 }, "a subscribe");
+  check((await h.request("/api/lists/confirm", { base: b, body: { token: link!.searchParams.get("token")! } })).status === 200, "the stats confirm was not 200");
+  const confirmed = await read("after a confirm");
+  moved(pending, confirmed, { pending: -1, confirmed: 1, subscribers: 1 }, "a confirm");
+  const token = h.withDb("consent", (d) => (d.query("SELECT unsubscribe_token AS t FROM subscriber WHERE email = ?").get(email) as { t: string }).t, { readonly: true });
+  const left = await fetch(`${b}/api/lists/unsubscribe?token=${token}&list=${LIST}`, { method: "POST", body: new URLSearchParams({ "List-Unsubscribe": "One-Click" }) });
+  check(left.status === 200, `the stats unsubscribe -> ${left.status}`);
+  moved(confirmed, await read("after an unsubscribe"), { confirmed: -1, subscribers: -1, unsubscribed30d: 1 }, "an unsubscribe");
+  console.log("gate: stats marketing: a subscribe, a confirm and an unsubscribe each move the newsletter's counts, the confirmed subscribers and the 30-day unsubscribes by one, the same over GET /api/stats and on the Overview");
 }

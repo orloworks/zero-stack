@@ -113,7 +113,7 @@ export async function scaffold(config: Config, targetDir: string, exec: Run = ru
     if (config.admin) installAdmin(targetDir, config);
     if (config.payments) installPayments(targetDir, config);
     if (config.marketing) installMarketing(targetDir); // after admin: it edits the admin schema line and declarations test
-    if (config.stats) installStats(targetDir, config.name); // after admin: it edits the admin nav
+    if (config.stats) installStats(targetDir, config.name, config); // after admin: it edits the admin nav
     addAppScripts(targetDir, config);
     await exec([process.execPath, "install"], targetDir);
     // Leaves the auth migration generated, not applied to any database.
