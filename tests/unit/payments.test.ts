@@ -43,16 +43,18 @@ test("the matrix runs --payments without --admin, and svelte-all picks it up fro
 test("--payments cancels subscriptions before a user is deleted, ahead of the storage purge, on both paths (#84)", () => {
   // Self-service: deleteUser.beforeDelete, alone and ahead of the purge.
   const self = composeAuthTs(cfg({ payments: true, accountDeletion: true }));
-  expect(self).toContain("      beforeDelete: async (user) => {\n        await cancelSubscriptions(env, user.id);\n      },");
+  expect(self).toContain("      beforeDelete: async (user) => {\n        await cancelSubscriptions(env, user.id);\n        await deleteUserDataOrRefuse(user.id);\n      },");
   expect(self).toContain('import { billingPlugins, cancelSubscriptions, deleteSubscriptionRows } from "./src/billing";');
   const stored = composeAuthTs(cfg({ payments: true, accountDeletion: true, storage: true }));
   expect(stored.match(/beforeDelete:/g)).toHaveLength(1);
   expect(stored.indexOf("await cancelSubscriptions(env, user.id);")).toBeGreaterThan(stored.indexOf("beforeDelete:"));
   expect(stored.indexOf("await cancelSubscriptions(env, user.id);")).toBeLessThan(stored.indexOf("await purgeUserFiles(user.id);"));
   expect(stored).toContain("afterDelete:");
+  // #140: the app's data goes last, after the purge, before Better Auth removes a row.
+  expect(stored.indexOf("await deleteUserDataOrRefuse(user.id);")).toBeGreaterThan(stored.indexOf('code: "STORAGE_PURGE_FAILED"'));
   // Admin removal: the guard gets the same helper; it calls it ahead of its purge.
   const admin = composeAuthTs(cfg({ payments: true, admin: true, storage: true }));
-  expect(admin).toContain("purge: purgeUserFiles, cancelBilling: (id) => cancelSubscriptions(env, id) })");
+  expect(admin).toContain("purge: purgeUserFiles, cancelBilling: (id) => cancelSubscriptions(env, id), deleteUserData: deleteUserDataOrRefuse })");
   expect(admin).not.toContain("beforeDelete:");
   // After any deletion the plugin's rows go, in the one databaseHooks delete entry.
   for (const src of [self, stored, admin, composeAuthTs(cfg({ payments: true, admin: true, accountDeletion: true, storage: true, inviteOnly: true }))]) {

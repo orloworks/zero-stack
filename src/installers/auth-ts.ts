@@ -27,6 +27,8 @@ const STORAGE_BEFORE_DELETE = `        try {
 const SUBSCRIBER_BEFORE_DELETE = "        await removeSubscriberOrRefuse(user);";
 // deleteUser with --payments (#84): cancel the user's Stripe subscriptions first, ahead of the purge; it throws 500 BILLING_CANCEL_FAILED, so nothing is purged or deleted.
 const BILLING_BEFORE_DELETE = "        await cancelSubscriptions(env, user.id);";
+// Every deleteUser (#140): the app's own per-user data, last before Better Auth removes a row; it throws 500 USER_DATA_DELETE_FAILED (src/user-data.ts).
+const USER_DATA_BEFORE_DELETE = "        await deleteUserDataOrRefuse(user.id);";
 const STORAGE_AFTER_DELETE = `      afterDelete: async (user) => {
         try {
           await purgeUserFiles(user.id);
@@ -36,8 +38,7 @@ const STORAGE_AFTER_DELETE = `      afterDelete: async (user) => {
       },`;
 // With --admin the resweep after any delete (self or admin) lives in databaseHooks.user.delete.after, so deleteUser keeps only the before hook (U1).
 function deleteUser(config: Config): string {
-  const before = [config.marketing && SUBSCRIBER_BEFORE_DELETE, config.payments && BILLING_BEFORE_DELETE, config.storage && STORAGE_BEFORE_DELETE].filter(Boolean);
-  if (!before.length) return "    deleteUser: { enabled: true },";
+  const before = [config.marketing && SUBSCRIBER_BEFORE_DELETE, config.payments && BILLING_BEFORE_DELETE, config.storage && STORAGE_BEFORE_DELETE, USER_DATA_BEFORE_DELETE].filter(Boolean);
   return `    deleteUser: {
       enabled: true,
       beforeDelete: async (user) => {
@@ -252,7 +253,7 @@ const paymentsImports = (deletes: boolean) => `import { billingPlugins${deletes 
 // The one top-level user option: deleteUser (--account-deletion) and additionalFields (--admin) are parts of it, never two keys.
 function userOption(config: Config): string[] {
   const del = config.accountDeletion ? deleteUser(config) : "";
-  if (!config.admin) return del === "    deleteUser: { enabled: true }," ? ["  user: { deleteUser: { enabled: true } },"] : del ? [`  user: {\n${del}\n  },`] : [];
+  if (!config.admin) return del ? [`  user: {\n${del}\n  },`] : [];
   return [`  user: {\n${[lastSignIn, del].filter(Boolean).join("\n")}\n  },`];
 }
 
@@ -268,7 +269,7 @@ export function composeAuthTs(config: Config): string {
     config.inviteOnly && invitePlugin(!!config.admin),
     config.admin && !config.inviteOnly && ADMIN_SIGNUP_PLUGIN,
     config.admin && `admin({ bannedUserMessage: "${BANNED_MESSAGE}" })`,
-    config.admin && `adminGuard({ isAdmin: (user) => isAdmin(env.ADMIN_EMAILS, user), audit: recordAudit${config.storage ? ", purge: purgeUserFiles" : ""}${config.marketing ? ", removeSubscriber: removeSubscriberOrRefuse" : ""}${config.payments ? ", cancelBilling: (id) => cancelSubscriptions(env, id)" : ""} })`,
+    config.admin && `adminGuard({ isAdmin: (user) => isAdmin(env.ADMIN_EMAILS, user), audit: recordAudit${config.storage ? ", purge: purgeUserFiles" : ""}${config.marketing ? ", removeSubscriber: removeSubscriberOrRefuse" : ""}${config.payments ? ", cancelBilling: (id) => cancelSubscriptions(env, id)" : ""}, deleteUserData: deleteUserDataOrRefuse })`,
     config.payments && "...billingPlugins(env)",
   ].filter(Boolean) as string[];
   const options = [
@@ -305,7 +306,7 @@ export function composeAuthTs(config: Config): string {
   const plugin = config.inviteOnly || config.admin; // the set-password plugin
   const ba = config.accountDeletion || plugin ? `${plugin ? 'import type { AuthContext } from "better-auth";\n' : ""}import { APIError, createAuthMiddleware${plugin ? ", getSessionFromCtx, isAPIError" : ""} } from "better-auth/api";\n` : "";
   return `import { defineAuth } from "void/auth";
-${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && config.inviteOnly ? 'import { inviteAllowed } from "./src/invites";\n' : plugin ? 'import { signupAllowed } from "./src/signup-allowlist";\n' : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
+${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && config.inviteOnly ? 'import { inviteAllowed } from "./src/invites";\n' : plugin ? 'import { signupAllowed } from "./src/signup-allowlist";\n' : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.accountDeletion || config.admin ? 'import { deleteUserDataOrRefuse } from "./src/user-data";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
 export default defineAuth(({ defaults${svelte || zeroPlugins.length ? ", env" : ""} }) => ${svelte ? `{
   const app = extendAuth([${zeroPlugins.join(", ")}], authExtension(env), defaults.trustedOrigins);
   return {` : "({"}

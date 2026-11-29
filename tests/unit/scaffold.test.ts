@@ -8,6 +8,7 @@ import { installZodRpc } from "../../src/installers/zod-rpc";
 import { installTailwind } from "../../src/installers/tailwind";
 import { scaffold } from "../../src/pipeline";
 import { listFiles } from "../../src/manifest";
+import { scaffoldOwned } from "../../src/ownership";
 import { tmpMaker } from "./tmp";
 const mkTmp = tmpMaker();
 
@@ -386,7 +387,11 @@ test("svelte --account-deletion adds the Delete account section, deleteUser in a
   expect(page).not.toContain("uploaded files");
   expect(page).not.toContain("zero-stack:account-deletion");
   const authTs = readFileSync(join(dir, "auth.ts"), "utf8");
-  expect(authTs).toContain("deleteUser: { enabled: true }");
+  // #140: the app's deleteUserData is the one before-delete step without add-ons; app-owned file, scaffold-owned wrapper and test.
+  expect(authTs).toContain("    deleteUser: {\n      enabled: true,\n      beforeDelete: async (user) => {\n        await deleteUserDataOrRefuse(user.id);\n      },\n    },");
+  expect(authTs).toContain('import { deleteUserDataOrRefuse } from "./src/user-data";');
+  for (const f of ["src/app/user-data.ts", "src/user-data.ts", "tests/user-data.test.ts"]) expect(existsSync(join(dir, f))).toBe(true);
+  expect(scaffoldOwned("src/app/user-data.ts")).toBe(false);
   for (const s of ['import { APIError, createAuthMiddleware } from "better-auth/api";', 'ctx.path === "/delete-user"', 'new APIError("BAD_REQUEST"']) expect(authTs).toContain(s);
   const agents = readFileSync(join(dir, "AGENTS.md"), "utf8");
   expect(agents).toContain('onDelete: "cascade"');
@@ -642,7 +647,7 @@ test("svelte --storage --account-deletion purges before and after deletion and m
 
   const off = storageApp({ framework: "svelte", auth: true, accountDeletion: true });
   await off.run();
-  expect(readFileSync(join(off.dir, "auth.ts"), "utf8")).not.toMatch(/purgeUserFiles|beforeDelete/);
+  expect(readFileSync(join(off.dir, "auth.ts"), "utf8")).not.toMatch(/purgeUserFiles|afterDelete/);
   const offPage = readFileSync(join(off.dir, "pages/settings.svelte"), "utf8");
   expect(offPage).not.toMatch(/uploaded files|STORAGE_PURGE_FAILED/);
   expect(existsSync(join(off.dir, "src/storage.ts"))).toBe(false);

@@ -47,13 +47,15 @@ test("--admin composes the admin plugin, the guard, lastSignInAt and the delete 
     'import { adminGuard } from "./src/admin-guard";',
     "{ defaults, env }",
     'admin({ bannedUserMessage: "This account has been blocked. Contact the site owner." })',
-    "adminGuard({ isAdmin: (user) => isAdmin(env.ADMIN_EMAILS, user), audit: recordAudit })",
+    "adminGuard({ isAdmin: (user) => isAdmin(env.ADMIN_EMAILS, user), audit: recordAudit, deleteUserData: deleteUserDataOrRefuse })",
+    'import { deleteUserDataOrRefuse } from "./src/user-data";',
     "updateUser(session.userId, { lastSignInAt: new Date() })",
     'additionalFields: { lastSignInAt: { type: "date", required: false, input: false } }',
     "await redactAudit(user.email)",
   ])
     expect(src).toContain(t);
   expect(src).not.toContain("purgeUserFiles"); // no --storage
+  expect(compose({})).not.toContain("deleteUserData"); // no deletion path, no hook (#140)
   expect(src).not.toContain("role"); // the guard is the only writer of role (O3): no hook here writes it
 });
 
@@ -62,9 +64,9 @@ test("the storage purge is composed when (account deletion or admin) and storage
   expect(compose({ storage: true })).not.toContain("purgeUserFiles");
   const adminStorage = compose({ admin: true, storage: true });
   expect(adminStorage).toContain('import { purgeUserFiles } from "./src/storage";');
-  expect(adminStorage).toContain("audit: recordAudit, purge: purgeUserFiles })"); // the guard purges before an admin delete
+  expect(adminStorage).toContain("audit: recordAudit, purge: purgeUserFiles, deleteUserData: deleteUserDataOrRefuse })"); // the guard purges, then the app's data, before an admin delete
   expect(adminStorage).toContain("await purgeUserFiles(user.id)"); // the shared resweep
-  expect(adminStorage).not.toContain("deleteUser"); // no --account-deletion
+  expect(adminStorage).not.toContain("deleteUser:"); // no --account-deletion
   expect(compose({ accountDeletion: true, storage: true })).toContain('import { purgeUserFiles } from "./src/storage";');
 });
 
