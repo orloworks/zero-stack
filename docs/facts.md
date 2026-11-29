@@ -155,3 +155,10 @@ Email templates are Svelte components, rendered with `svelte/server` in the Work
 - **The endpoint table can be read without a context:** `getEndpoints(Promise.resolve({}), {}).api` is wrapped by `toAuthEndpoints`, which keeps each endpoint's `path` and `options`; the context is only awaited when an endpoint is called. It is exported from `better-auth/api`.
 - **`init` runs when the auth context is built,** at the first request or `auth.$context`, not when `betterAuth()` is called and not at `vp build`, so an `init` refusal surfaces as a rejected context (every auth request fails with the message).
 - Void's `defaults` carry `trustedOrigins: [<request origin>]`, and Void builds the Better Auth instance per request from the options the `defineAuth` function returns, so the extension's checks run on every request and at build.
+
+## Rate Limiting binding through Void 1.12.2 (probe, 2026-11-29, #190)
+
+- **Documented:** `node_modules/void/docs/guide/type-safety.md`, "Custom Binding Types": declare `cloudflare: { ratelimits: [{ name, namespace_id, simple: { limit, period } }] }` in `void.config.ts`; `void prepare` or the dev server types it on `c.env` (`.void/bindings.d.ts` gets `STATS_RATE_LIMIT: RateLimit`).
+- **Runs under `vp dev`:** a `--stats` svelte scaffold with `{ name: "STATS_RATE_LIMIT", namespace_id: "1901", simple: { limit: 3, period: 60 } }` and a probe route calling `c.env.STATS_RATE_LIMIT.limit({ key: "probe" })` answered `success: true` three times, then `false` twice.
+- **Reaches the build:** `vp build` exits 0 and `dist/ssr/wrangler.json` holds `ratelimits: [{ name: "STATS_RATE_LIMIT", namespace_id: "1901", simple: { limit: 3, period: 60 } }]` unchanged. So the spec's D1 counter fallback is not needed.
+- **Namespaces are per account, not per Worker** (Cloudflare, workers/runtime-apis/bindings/rate-limit): two bindings with the same `namespace_id` on one account share counters for a key across Workers. `period` must be 10 or 60; limits are approximate and per Cloudflare location. Not checked here: the deployed binding (no deploy).

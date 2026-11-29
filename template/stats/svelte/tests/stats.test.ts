@@ -12,7 +12,8 @@ vi.mock("void/db", async () => {
   return { db: drizzle(sqlite), sqlite, ...orm };
 });
 
-const { FORMAT, readStats } = await import("../src/stats");
+const { FORMAT, personProblems, readStats } = await import("../src/stats");
+const { statsSecretMatches } = await import("../src/stats-secret");
 const { sqlite } = (await import("void/db")) as unknown as { sqlite: Sqlite.Database };
 
 const now = new Date("2026-11-29T12:00:00.000Z");
@@ -45,18 +46,6 @@ it("an empty app is all zeros, not missing numbers", async () => {
 
 // ---- no person in the report -------------------------------------------------------------------------------------------------------
 
-// Every key is one of these fixed names; every leaf is a count (an integer, 0 or more) except the three metadata fields, each in its own shape.
-// A new count adds its key here; a key that could hold a person's field does not belong in the report.
-const KEYS = new Set(["format", "zeroStack", "generatedAt", "users", "total", "verified", "new7d", "new30d", "signedIn7d", "signedIn30d", "banned"]);
-const META: Record<string, RegExp> = { zeroStack: /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/, generatedAt: /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/ };
-
-function personProblems(value: unknown, key = "report"): string[] {
-  if (value !== null && typeof value === "object")
-    return Object.entries(value).flatMap(([k, v]) => [...(KEYS.has(k) ? [] : [`unknown key "${k}" in ${key}`]), ...personProblems(v, k)]);
-  if (key in META) return typeof value === "string" && META[key]!.test(value) ? [] : [`${key} is not in its fixed shape: ${JSON.stringify(value)}`];
-  return Number.isInteger(value) && (value as number) >= 0 ? [] : [`${key} is not a count: ${JSON.stringify(value)}`];
-}
-
 it("no name, email or id reaches the report, and every field is a count or fixed metadata", async () => {
   const canaries = ["canary-id-7f3a", "Canary Q. Person", "canary.person@leak.example", "canary-ban-reason"];
   seed(
@@ -79,4 +68,39 @@ it("the walk rejects its own bad examples, so a walk that stops working fails", 
     'zeroStack is not in its fixed shape: "ann@example.com"',
     'generatedAt is not in its fixed shape: "yesterday"',
   ]);
+});
+
+// ---- the stats route's secret ---------------------------------------------------------------------------------------------------------
+// Generated values only: no real secret is ever written into a test.
+
+it("the secret matches only the exact value, sent as a Bearer token", async () => {
+  const secret = crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", ""); // 64 characters
+  const flip = (s: string, i: number) => s.slice(0, i) + (s[i] === "a" ? "b" : "a") + s.slice(i + 1);
+  expect(await statsSecretMatches(`Bearer ${secret}`, secret)).toBe(true);
+  expect(await statsSecretMatches(`bearer ${secret}`, secret)).toBe(true); // the scheme is case-insensitive (RFC 9110)
+  for (const [what, header] of [
+    ["first character differs", `Bearer ${flip(secret, 0)}`],
+    ["last character differs", `Bearer ${flip(secret, secret.length - 1)}`],
+    ["a prefix", `Bearer ${secret.slice(0, -1)}`],
+    ["a longer value", `Bearer ${secret}x`],
+    ["an empty header", ""],
+    ["no header", undefined],
+    ["Bearer with nothing after it", "Bearer "],
+    ["a wrong scheme", `Basic ${secret}`],
+    ["no scheme", secret],
+  ] as const)
+    expect([what, await statsSecretMatches(header, secret)]).toEqual([what, false]);
+});
+
+it("an unset, empty or short configured secret matches nothing, not even itself", async () => {
+  const short = "s".repeat(31);
+  const error = vi.spyOn(console, "error").mockImplementation(() => {});
+  for (const [what, secret] of [["unset", undefined], ["empty", ""], ["31 characters", short]] as const) {
+    expect([what, await statsSecretMatches(`Bearer ${secret ?? ""}`, secret)]).toEqual([what, false]);
+    expect([what, await statsSecretMatches("Bearer ", secret)]).toEqual([what, false]);
+  }
+  expect(await statsSecretMatches(`Bearer ${"s".repeat(32)}`, "s".repeat(32))).toBe(true); // 32 is enough
+  expect(error).toHaveBeenCalledTimes(1); // the short value is logged once per isolate, never the value itself
+  expect(String(error.mock.calls[0]![0])).not.toContain(short);
+  error.mockRestore();
 });
