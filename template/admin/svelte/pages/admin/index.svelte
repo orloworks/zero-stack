@@ -9,7 +9,9 @@
 
   let heading = $state<HTMLElement>();
   // After a delete's redirect, focus moves to the heading.
-  onMount(() => deleted && heading?.focus());
+  onMount(() => {
+    if (deleted) heading?.focus();
+  });
 
   const query = (p: number) => ({ q: q || undefined, page: p > 1 ? p : undefined });
   const href = (p: number) => routeUrl("/admin", { query: query(p) });

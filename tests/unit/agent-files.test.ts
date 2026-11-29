@@ -13,9 +13,9 @@ const OPEN = "<!-- zero-stack:routing -->";
 const fake = (dir: string) => async (cmd: string[]) => {
   if (cmd.some((c) => c.startsWith("create-void@"))) {
     mkdirSync(dir);
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { postinstall: "void prepare" } }));
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { postinstall: "void prepare" }, devDependencies: {} }));
     writeFileSync(join(dir, "AGENTS.md"), "# Void\nvoid section\n<!--/injected-by-void-->\n");
-    writeFileSync(join(dir, "tsconfig.json"), '{"include":["src"]}');
+    writeFileSync(join(dir, "tsconfig.json"), '{"compilerOptions":{},"include":["src"]}');
     writeFileSync(join(dir, "vite.config.ts"), 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";\nexport default defineConfig({\n  lint: {\n    extends: [cloudflare],\n  },\n});\n');
   }
 };

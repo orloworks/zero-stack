@@ -2,13 +2,16 @@
   import { useForm } from "@void/svelte";
   import { LISTS } from "../src/app/lists";
   import { mountTurnstile, type Turnstile } from "../src/lib/turnstile";
+  import type { ListDecl } from "../src/lib/consent-core";
   import type { Props } from "./subscribe.server";
 
   // Public: no account needed. Edit the words and the layout freely; keep the Turnstile widget and the post to the page's subscribe action.
   let { answer }: Props = $props();
+  // LISTS is `as const`, so its length is a literal type; the page reads it as any number of lists.
+  const lists: readonly ListDecl[] = LISTS;
 
   // Through useForm once the page has loaded, as a plain POST before that or without JavaScript.
-  const form = useForm("/subscribe?subscribe", { email: "", list: LISTS[0]?.name ?? "", "cf-turnstile-response": "" }, { throwOnError: false });
+  const form = useForm("/subscribe?subscribe", { email: "", list: lists[0]?.name ?? "", "cf-turnstile-response": "" }, { throwOnError: false });
   let failed = $state(false); // the request itself failed (network, server error), not a refusal
   let token = $state<string | null>(null);
   let checkFailed = $state(false);
@@ -19,7 +22,7 @@
     const t = (turnstile = mountTurnstile(turnstileEl, { onToken: (v) => (token = v), onError: () => (checkFailed = true) }));
     return () => t.dispose();
   });
-  const chosen = $derived(LISTS.find((l) => l.name === form.data.list));
+  const chosen = $derived(lists.find((l) => l.name === form.data.list));
   const message = $derived(failed || form.error ? "Something went wrong. Check your connection and try again." : (answer?.message ?? ""));
 
   async function submit(e: SubmitEvent) {
@@ -37,14 +40,14 @@
 
 <main>
   <h1>Subscribe</h1>
-  {#if LISTS.length === 0}
+  {#if lists.length === 0}
     <p>There are no mailing lists yet.</p>
   {:else}
     <form method="post" action="/subscribe?subscribe" onsubmit={submit}>
-      {#if LISTS.length > 1}
+      {#if lists.length > 1}
         <label for="list">List</label>
         <select id="list" bind:value={form.data.list} name="list">
-          {#each LISTS as l (l.name)}<option value={l.name}>{l.label}</option>{/each}
+          {#each lists as l (l.name)}<option value={l.name}>{l.label}</option>{/each}
         </select>
       {/if}
       {#if chosen}<p>{chosen.label}: {chosen.description}</p>{/if}

@@ -15,7 +15,7 @@
     error = "";
     try {
       const res = await fetch(`/api/auth${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-      const data = await res.json().catch(() => null);
+      const data = await res.json<{ url?: string; message?: string }>().catch(() => null);
       if (res.ok && data?.url) {
         window.location.href = data.url;
         return;

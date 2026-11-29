@@ -16,8 +16,8 @@ import { installStorage } from "./installers/storage";
 import { installShadcn } from "./installers/shadcn";
 import { installTailwind } from "./installers/tailwind";
 import { installZodRpc } from "./installers/zod-rpc";
-import { CREATE_VOID, NODE_RANGE, OVERRIDES, TRUSTED_DEPENDENCIES } from "./versions";
-import { anchorError, editJson } from "./anchor";
+import { CREATE_VOID, NODE_RANGE, OVERRIDES, SVELTE_CHECK, TRUSTED_DEPENDENCIES } from "./versions";
+import { anchorError, editJson, needKey } from "./anchor";
 import { onTerminate, spawnTracked, terminating } from "./children";
 
 export type Run = (cmd: string[], cwd: string) => Promise<void>;
@@ -47,8 +47,12 @@ Run \`bun run verify\` before finishing any task; it must pass.
 function addAppScripts(targetDir: string, config: Config): void {
   editJson(targetDir, "package.json", (pkg) => {
     if (!pkg.scripts?.postinstall) throw anchorError("scripts.postinstall", "package.json");
+    const svelte = config.framework === "svelte";
+    // svelte-check type-checks the .ts files in the tsconfig too, so it replaces tsc rather than running beside it.
+    const typeCheck = svelte ? "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings" : "tsc --noEmit";
+    if (svelte) Object.assign(needKey(pkg, "devDependencies", "package.json"), { "svelte-check": SVELTE_CHECK.svelteCheck, typescript: SVELTE_CHECK.typescript });
     Object.assign(pkg.scripts, {
-      verify: "void prepare && vp check && tsc --noEmit && vp build && vp test",
+      verify: `void prepare && vp check && ${typeCheck} && vp build && vp test`,
       test: "vp test",
       "db:reset": "void db reset --yes",
       doctor: "bash scripts/doctor.sh",
@@ -58,6 +62,9 @@ function addAppScripts(targetDir: string, config: Config): void {
     pkg.trustedDependencies = TRUSTED_DEPENDENCIES;
     pkg.overrides = { ...pkg.overrides, ...OVERRIDES };
   });
+  // @void/svelte ships .ts source that imports with .ts extensions; svelte-check reports those unless the app allows them (which needs noEmit).
+  if (config.framework === "svelte")
+    editJson(targetDir, "tsconfig.json", (ts) => Object.assign(needKey(ts, "compilerOptions", "tsconfig.json"), { allowImportingTsExtensions: true, noEmit: true }));
   const agents = join(targetDir, "AGENTS.md");
   if (!readFileSync(agents, "utf8").includes("<!--/injected-by-void-->")) throw anchorError("<!--/injected-by-void-->", "AGENTS.md");
   appendFileSync(agents, VERIFY_BLOCK);
