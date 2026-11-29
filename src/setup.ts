@@ -149,6 +149,10 @@ export const STEPS: Step[] = [
   },
 ];
 
+// The one wording of what an agent may deploy (owner, 2026-11-28): AGENTS.md and the agent handoff both print it verbatim.
+export const FIRST_DEPLOY_RULE =
+  "First deploy: an agent may run the first deploy of this brand-new app, with no users yet, to the owner's own Cloudflare account. Every later deploy, live Stripe, real sends and custom domains stay with the owner.";
+
 export const stepsFor = (c: Config): Step[] => STEPS.filter((s) => s.on(c));
 const hasHuman = (c: Config) => stepsFor(c).some((s) => s.who === "human");
 const cell = (s: string) => s.replace(/\|/g, "\\|");
@@ -162,6 +166,8 @@ export function composeSetupSection(c: Config): string {
   return `\n\n## Setup
 
 From scaffold to production, in order. Why each step is needed: \`docs/setup.md\`. Run \`bun run doctor\` to see what is left; it prints names and PASS/FAIL only, and you may run it.${hasHuman(c) ? " Human-only steps go through \`scripts/setup-wizard.sh\` (the human runs it with \`!\`); it is re-runnable and skips what is done. Do step 2 (connect) before it: its secret stages need a saved platform. Never ask for, read or print a secret value." : ""}
+
+${FIRST_DEPLOY_RULE}
 
 | # | Step | Who | Action | Verify (exit 0 when done) |
 | - | ---- | --- | ------ | ------------------------- |
