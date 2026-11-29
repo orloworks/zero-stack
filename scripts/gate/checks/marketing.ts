@@ -236,6 +236,83 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
       check(!h.hasUser(squat) && kept.subscribers === 1 && kept.consents === 1 && consent(squat)[0]!.state === "confirmed", `${how} of an unverified account removed or changed the address's subscription (${JSON.stringify(kept)})`);
       console.log(`gate: marketing: ${how} of an unverified account deletes it and leaves the address's confirmed subscription alone`);
     }
+
+    // 9. The admin Subscribers page (#114): 404 for anyone but an admin on the page and every route; a missing or foreign Origin is refused; search, filters and
+    // paging; Add mails one confirmation and stays pending until the Confirm press; Unsubscribe is at once; both are in the audit log; the CSV; the empty state.
+    const strip = (t: string) => t.replace(/<!--[^]*?-->/g, "");
+    const view = async (path: string, cookie = bossCookie) => { const r = await h.request(path, { origin: "none", cookie, base: b }); return { status: r.status, text: strip(await r.text()), type: r.headers.get("content-type") ?? "" }; };
+    const act = (name: "add" | "unsubscribe", body: Record<string, string>, o: { cookie?: string; origin?: "none" | string } = {}) =>
+      fetch(`${b}/admin/subscribers?${name}`, { method: "POST", redirect: "manual", body: new URLSearchParams(body), headers: { "content-type": "application/x-www-form-urlencoded", ...(o.origin !== "none" && { origin: o.origin ?? b }), ...((o.cookie ?? bossCookie) && { cookie: o.cookie ?? bossCookie }) } });
+    const audits = () => q<{ verb: string; actor_email: string; target_email: string; detail: string }>("SELECT verb, actor_email, target_email, detail FROM audit_entry WHERE verb IN ('add-subscriber', 'unsubscribe')");
+    const plainMail = `plain-${ts}@squat.test`; // not on ADMIN_EMAILS
+    if (config.inviteOnly) check((await h.request("/api/admin/invites", { body: { kind: "email", value: plainMail }, cookie: bossCookie, base: b })).ok, "inviting the non-admin");
+    const plainCookie = await h.makeUser(plainMail, { password: GATE_PW, base: b, requireSignIn: true });
+    const added = addr("added");
+    const before9 = JSON.stringify(audits());
+    for (const [who, cookie] of [["signed out", ""], ["a non-admin", plainCookie]] as const) {
+      for (const path of ["/admin/subscribers", "/api/admin/subscribers/export"]) check((await view(path, cookie)).status === 404, `${who}: GET ${path} was not 404`);
+      check((await act("add", { email: added, list: "newsletter" }, { cookie })).status === 404, `${who}: the add action was not 404`);
+      check((await act("unsubscribe", { email: ann, scope: "all" }, { cookie })).status === 404, `${who}: the unsubscribe action was not 404`);
+    }
+    check((await act("add", { email: added, list: "newsletter" }, { origin: "none" })).status === 403, "an add with no Origin was not 403");
+    check([403, 404].includes((await act("add", { email: added, list: "newsletter" }, { origin: "https://evil.example" })).status), "an add from a foreign Origin was not refused");
+    check((await act("unsubscribe", { email: ann, scope: "all" }, { origin: "none" })).status === 403, "an unsubscribe with no Origin was not 403");
+    await Bun.sleep(500);
+    check(!consent(added).length && !(await mails(added)).length && consent(ann)[0]!.state === "confirmed" && JSON.stringify(audits()) === before9, "a refused admin action wrote a row, mailed or audited");
+    console.log("gate: marketing: the Subscribers page, its export and both actions are 404 for signed out and a non-admin; an action with no Origin or a foreign one is refused; nothing changes");
+
+    // Search in any case, each filter, paging.
+    const pageText = (await view("/admin/subscribers")).text;
+    for (const t of ["<caption>", 'scope="col"', '<label for="add-email">', '<label for="leave-email">', '<label for="q">', "There is no import", "Export CSV", 'href="/admin/subscribers"']) check(pageText.includes(t), `the Subscribers page lacks ${t}`);
+    const tag = `pg${ts}`;
+    h.withDb("consent", (d) => {
+      for (let i = 0; i < 52; i++) {
+        const id = crypto.randomUUID();
+        d.run("INSERT INTO subscriber (id, email, unsubscribe_token, created_at) VALUES (?, ?, ?, ?)", [id, `${tag}-${i}@page.test`, crypto.randomUUID(), Date.now()]);
+        d.run("INSERT INTO consent (subscriber_id, list, state, source, page, wording, requested_at, confirm_token) VALUES (?, 'newsletter', ?, 'form', '/subscribe', 'gate', ?, ?)", [id, i % 2 ? "confirmed" : "pending", Date.now() - i * 1000, crypto.randomUUID()]);
+      }
+    });
+    const found = await view(`/admin/subscribers?q=${tag.toUpperCase()}`);
+    check(found.text.includes("Showing 1–50 of 52") && found.text.includes("Older") && found.text.includes(`${tag}-0@page.test`) && !found.text.includes(ann), "search (any case) did not narrow to the tagged addresses, 50 a page");
+    check((await view(`/admin/subscribers?q=${tag}&page=2`)).text.includes("Showing 51–52 of 52"), "page 2 of the search is wrong");
+    check((await view(`/admin/subscribers?q=${tag}&state=pending`)).text.includes("of 26") && (await view(`/admin/subscribers?q=${tag}&list=newsletter`)).text.includes("of 52") && (await view(`/admin/subscribers?q=${tag}&state=unsubscribed`)).text.includes("No subscribers match."), "the state or list filter did not filter");
+    // The gate app declares only newsletter: the stay address's "second" row (seeded above, now unsubscribed) is undeclared, so it is never listed. Its newsletter row is pending.
+    check((await view(`/admin/subscribers?q=${stay}`)).text.includes("Showing 1–1 of 1") && (await view(`/admin/subscribers?q=${stay}&list=newsletter&state=pending`)).text.includes(stay) && !(await view(`/admin/subscribers?q=${stay}&list=newsletter&state=confirmed`)).text.includes("Showing"), "the list and state filters did not pick the stay address's rows, or an undeclared list was listed");
+    const empty = (await view("/admin/subscribers?q=nobody-here-xyz")).text;
+    check(empty.includes("No subscribers match.") && empty.includes("People join on the") && empty.includes('href="/subscribe"'), "the empty state does not say how people join");
+    console.log("gate: marketing: Subscribers search (any case), the list and state filters, 50 a page with Older, and the empty state saying how people join");
+
+    // Add: one confirmation mail, pending until the Confirm press, audited with the admin and the address.
+    const addAnswer = await act("add", { email: added.toUpperCase(), list: "newsletter" });
+    check(addAnswer.status === 200 && (await addAnswer.text()).includes(`Confirmation mail requested for ${added}`), `the add action -> ${addAnswer.status}`);
+    await settled(added, 1, "an admin's add");
+    check(consent(added).length === 1 && consent(added)[0]!.state === "pending" && consent(added)[0]!.source === "admin", `an admin's add is not pending from the admin (${JSON.stringify(consent(added))})`);
+    check((await view(`/admin/subscribers?q=${added}`)).text.includes("Newsletter: Pending"), "the added address is not listed as pending");
+    const again2 = await act("add", { email: added, list: "newsletter" });
+    check((await again2.text()).includes("in the last ten minutes"), "a second add inside ten minutes did not say so");
+    await settled(added, 1, "a second admin add");
+    const [addLink] = await mails(added);
+    check((await h.request("/api/lists/confirm", { body: { token: addLink!.searchParams.get("token")! } })).status === 200 && consent(added)[0]!.state === "confirmed", "the Confirm press did not confirm an admin's add");
+    // Unsubscribe: at once.
+    const unsubAnswer = await act("unsubscribe", { email: added, scope: "newsletter" });
+    check(unsubAnswer.status === 200 && (await unsubAnswer.text()).includes(`Unsubscribed ${added} from Newsletter.`) && consent(added)[0]!.state === "unsubscribed" && consent(added)[0]!.withdrawn_how === "admin", "the unsubscribe action did not unsubscribe at once");
+    const entries = audits().filter((r) => r.target_email === added);
+    check(JSON.stringify(entries.map((r) => [r.verb, r.actor_email, r.detail])) === JSON.stringify([["add-subscriber", addr("boss").toLowerCase(), "newsletter"], ["unsubscribe", addr("boss").toLowerCase(), "newsletter"]]), `the audit entries for ${added} are ${JSON.stringify(entries)}`);
+    const log = (await view(`/admin/audit?user=${added}`)).text;
+    check(log.includes(`${addr("boss").toLowerCase()} asked for a confirmation from ${added} for newsletter`) && log.includes(`${addr("boss").toLowerCase()} unsubscribed ${added} from newsletter`), "the audit page does not show the add and the unsubscribe");
+    console.log("gate: marketing: Add mails one confirmation and stays pending until the Confirm press; a second add inside ten minutes mails nothing; Unsubscribe is at once; the audit page shows both with the admin and the address");
+
+    // The CSV: only the addresses that may receive each list.
+    const csv = await view("/api/admin/subscribers/export");
+    check(csv.status === 200 && /^text\/csv/.test(csv.type) && csv.text.startsWith("email,list,confirmed_at\r\n"), `the export -> ${csv.status} ${csv.type}`);
+    check(csv.text.includes(`\r\n${ann},newsletter,`) && csv.text.includes(`${tag}-1@page.test,newsletter,`) && !csv.text.includes(`${tag}-0@page.test`) && !csv.text.includes(added) && !csv.text.includes(`${gone},`), "the CSV holds a pending or unsubscribed address, or lacks a confirmed one");
+    // Deleting a user still clears their email from the audit log, these entries included.
+    const audited = addr("audited");
+    await h.makeUser(audited, { password: GATE_PW, base: b, requireSignIn: true });
+    seedSubscriber(h, audited);
+    check((await act("unsubscribe", { email: audited, scope: "all" })).status === 200 && audits().some((r) => r.target_email === audited.toLowerCase()), "unsubscribing the user's address was not audited");
+    check((await h.request("/api/auth/admin/remove-user", { body: { userId: h.idOf(audited) }, cookie: bossCookie, base: b })).ok && !q("SELECT 1 FROM audit_entry WHERE target_email = ? OR actor_email = ?", audited.toLowerCase(), audited.toLowerCase()).length, "deleting the user left their email in the audit log");
+    console.log("gate: marketing: the CSV holds only confirmed addresses, one row per list; deleting a user clears their email from the subscriber audit entries");
   } finally {
     writeFileSync(envFile, original);
   }

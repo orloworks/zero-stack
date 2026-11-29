@@ -592,7 +592,7 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
         if (!AUTH_PAGES.includes(page)) expect([f, name, server.includes(`\n  ${name}: defineHandler(async (c) => {\n    requireSameOrigin(c);\n`)]).toEqual([f, name, true]);
       };
       for (const [tag] of src.matchAll(/<form\b[^>]*>/g)) {
-        if (/^<form method="get" action="\/admin(\/audit)?" role="search">$/.test(tag)) continue;
+        if (/^<form method="get" action="\/admin(\/audit|\/subscribers)?" role="search">$/.test(tag)) continue;
         forms++;
         const m = /^<form method="post" action=(\S+)/.exec(tag);
         expect([f, tag, !!m]).toEqual([f, tag, true]);
@@ -601,9 +601,9 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
       for (const [, target] of src.matchAll(/\bformaction=(\S+)/g)) own(`formaction=${target}`, target!);
     }
     // sign-up, change password, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again; features, settings; on user detail
-    // unban, send link, revoke a session, revoke all, override, ban, delete; with invites, add and a row's revoke (its Send invite is a formaction)
+    // unban, send link, revoke a session, revoke all, override, ban, delete; with invites, add and a row's revoke (its Send invite is a formaction); subscribers' add and unsubscribe
     // sign-in's form is src/lib/SignInForm.svelte, posting to the action /sign-in passes it (checked in the D28 test)
-    expect(forms).toBe(flags.inviteOnly ? 20 : 18);
+    expect(forms).toBe(flags.inviteOnly ? 22 : 20);
   }
   for (const fw of ["react", "vue", "solid"]) // frozen at v0.1: method="post" only, as a security fix
     for (const f of readdirSync(join(import.meta.dir, "../../template/auth", fw, "pages")))
@@ -819,6 +819,16 @@ test("--admin --invite-only puts invites in the database: table, module, page, r
   expect(read("src/app/onboarding.ts")).toContain("export const STEPS"); // the declaration file; the module imports and re-exports it
   expect(read("src/onboarding.ts")).toContain('import { STEPS } from "./app/onboarding"');
   expect(read("db/schema/admin.ts")).toContain('"onboarding_step"');
+});
+
+test("--marketing adds the Subscribers page, its export route and a nav entry after Invites (after Users without --invite-only)", async () => {
+  for (const [inviteOnly, before] of [[true, "Invites"], [false, "Users"]] as const) {
+    const { dir, run } = adminApp({ turnstile: true, marketing: true, inviteOnly });
+    await run();
+    for (const f of ["pages/admin/subscribers.svelte", "pages/admin/subscribers.server.ts", "routes/api/admin/subscribers/export.ts", "src/lib/csv.ts", "tests/subscribers-db.test.ts"]) expect([f, existsSync(join(dir, f))]).toEqual([f, true]);
+    expect(readFileSync(join(dir, "pages/admin/layout.svelte"), "utf8")).toContain(`label: "${before}" },\n    { href: "/admin/subscribers", label: "Subscribers" },\n    { href: "/admin/features", label: "Features" },`);
+    expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain("**Admin Subscribers page** (`/admin/subscribers`, scaffold-owned)");
+  }
 });
 
 test("--admin without --invite-only has onboarding but no invites", async () => {

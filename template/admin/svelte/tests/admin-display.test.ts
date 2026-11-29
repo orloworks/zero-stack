@@ -41,5 +41,9 @@ it("describeAudit reads '[admin] [verb] [target]: [old → new]' and survives a 
   const st = { ...row, targetEmail: null, detail: "example-number", oldValue: "10", newValue: "25" };
   expect(describeAudit({ ...st, verb: "set-setting" })).toBe("a@x.com set setting example-number: 10 → 25");
   expect(describeAudit({ ...st, verb: "reset-setting", oldValue: "25", newValue: "10" })).toBe("a@x.com reset setting example-number: 25 → 10");
+  const sub = { ...row, verb: "add-subscriber", detail: "newsletter", oldValue: null, newValue: null };
+  expect(describeAudit(sub)).toBe("a@x.com asked for a confirmation from u@x.com for newsletter");
+  expect(describeAudit({ ...sub, verb: "unsubscribe", detail: "all" })).toBe("a@x.com unsubscribed u@x.com from every list");
+  expect(describeAudit({ ...sub, verb: "unsubscribe", actorEmail: null, targetEmail: null })).toBe("A deleted admin unsubscribed a deleted address from newsletter");
   expect(describeAudit({ ...row, verb: "delete-user", targetEmail: null, detail: "deleted user u1", oldValue: null, newValue: null })).toBe("a@x.com deleted a user");
 });

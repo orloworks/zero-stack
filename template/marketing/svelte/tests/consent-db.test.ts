@@ -5,6 +5,9 @@ import { beforeEach, expect, it, vi } from "vite-plus/test";
 // D1 runs a batch as one transaction; the stand-in does the same, so a removal that fails half way leaves both tables as they were.
 const mail = vi.hoisted(() => ({ send: vi.fn(async (..._a: unknown[]) => {}) }));
 vi.mock("../src/mail", () => mail);
+// src/consent.ts imports the admin module for its audit rows (the Subscribers page); nothing here signs in.
+vi.mock("void/env", () => ({ env: {} }));
+vi.mock("void/auth", () => ({ requireAuth: () => null }));
 // Two lists, so the per-address throttle can be tested; the app's own file is checked by the declarations test.
 vi.mock("../src/app/lists", () => ({ LISTS: [{ name: "first", label: "First list", description: "The first." }, { name: "second", label: "Second list", description: "The second." }] }));
 vi.mock("void/db", async () => {
