@@ -42,6 +42,14 @@ _Avoid_: feature flag
 A value that the app declares with a type and a default, and that an admin can change while the app runs. It is never a secret.
 _Avoid_: config, option, env var
 
+**Stats**:
+The counts an app reports about itself, never about a person: how many users, subscribers or paying customers it has, and how those numbers moved recently.
+_Avoid_: analytics, metrics, telemetry
+
+**Overview**:
+The admin page that shows the stats.
+_Avoid_: dashboard, home
+
 ## Setup
 
 **Guided init**:

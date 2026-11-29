@@ -154,6 +154,7 @@ lists `routes/` modules but none under `routes/api/test/`. React, vue and solid 
 | `--admin` | bool | Svelte only, implies `--email` and `--auth`. Admin area at `/admin`, see below |
 | `--payments` | bool | Svelte only, implies `--auth`. Stripe subscriptions through Better Auth's Stripe plugin (spec #81), see below |
 | `--marketing` | bool | Svelte only, implies `--admin` and `--turnstile` (so `--email` and `--auth`). Mailing lists: join, confirm, leave, and deletion with the account, see below. No marketing mail is sent yet (spec #109, ticket #113) |
+| `--stats` | bool | Svelte only, implies `--admin` (so `--email` and `--auth`). An admin Overview page with the app's counts, read through one stats module, see below (spec #188, ticket #189) |
 | `--storage` | bool | Any framework, implies `--auth`. R2 per-user file routes and helper |
 | `--secrets` | `infisical` (the only value) | Any framework, implies `--auth`. `secrets:pull` / `secrets:push` against Infisical `dev`, see below |
 | `--yes` | bool | No prompts, even in a terminal: the same run as without one (the directory is then required) |
@@ -534,6 +535,26 @@ page and posting the form from another site are later tickets.
   trigger on `subscriber` (added and dropped by the gate) the account is not deleted; an unverified account's deletion leaves the address's confirmed subscription alone. With `--payments` the payments checks also prove that failing removal leaves the subscription uncancelled and the
   files intact. `svelte-upgrade-marketing` edits the lists file and upgrades with no conflict.
 - `AGENTS.md` gets a Marketing mail section: where lists are declared, the confirmation invariant, and no marketing mail through the transactional sender.
+
+## `--stats` (svelte; spec #188, ticket #189)
+
+The tracer for stats: the counts an app reports about itself, never about a person. It implies `--admin`; an app without the flag has none of what follows, and every other permutation's output is unchanged.
+
+- **The stats module** (`src/stats.ts`, scaffold-owned): `readStats(now?)` returns the whole report, `{ format: 1, zeroStack, generatedAt, users }`, with
+  `users = { total, verified, new7d, new30d, signedIn7d, signedIn30d, banned }`. `format` is bumped only on a breaking change (adding a field is not one); `zeroStack` is the
+  release that made the file, written at scaffold time (an upgrade replaces it). Windows are rolling (now minus 7 or 30 days, UTC; a user created 7 days and 1 second ago is not in `new7d`);
+  "signed in" is `lastSignInAt` in the window (`--admin` writes it on every session create). Counts come from the user table through the module; no new table. The module carries
+  anchors where the payments and marketing sections go (later tickets); a section for an add-on the app does not have is absent, never zeros.
+- **The Overview** (`/admin/overview`, `pages/admin/overview.svelte` and its loader, scaffold-owned): `requireAdmin`, then `readStats`; no form, no action. An "As of" line, a Users table in plain
+  words, and on a failed load `role="alert"` "Couldn't load the numbers. Try again." Head title "Admin: Overview". "Overview" is the first entry of the app-owned admin layout's `NAV`, added by anchored edit;
+  `/admin` stays the Users page. The admin middleware 404s it for everyone but an admin.
+- **No person in the report**: every value is a count, a date or a version, never a name, an email or an id.
+- **Tests** (generated, `tests/stats.test.ts`, in-memory SQLite): each users count with each window's edge one second either side, banned and unverified users; the no-person test seeds canary names,
+  emails, ids and a ban reason, asserts none appears in the serialised report, and walks it (every key a fixed name, every leaf a non-negative integer except `zeroStack` and `generatedAt` in their fixed
+  shapes), and the walk rejects its own bad examples (an email-shaped string, an unknown key).
+- **Gate** (`scripts/gate/checks/stats.ts`, entry `svelte-stats` and the full svelte permutation): `/admin/overview` 404 signed out and for a non-admin, 200 for an admin, and every number on the page
+  matches the gate's own count of the user rows (after it adds users on each side of the windows, verified, banned and never signed in).
+- `AGENTS.md` gets a Stats section: what `readStats` returns, the no-person rule, and how to add a count.
 
 ## Setup guide
 

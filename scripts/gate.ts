@@ -18,6 +18,7 @@ import { guidedGate } from "./gate/checks/guided";
 import { marketingChecks } from "./gate/checks/marketing";
 import { paymentsChecks } from "./gate/checks/payments";
 import { secretsChecks } from "./gate/checks/secrets";
+import { statsChecks } from "./gate/checks/stats";
 import { scaffoldChecks, staticChecks } from "./gate/checks/static";
 import { baselineGate, upgradeGate } from "./gate/checks/upgrade";
 import { createHarness } from "./gate/harness";
@@ -82,6 +83,7 @@ try {
     await adminChecks(ctx);
     await paymentsChecks(ctx, { port });
     await marketingChecks(ctx); // its admin deletions add audit entries the admin checks count, and it restarts the dev server itself
+    await statsChecks(ctx); // restarts the dev server itself, with its own admin list
     await secretsChecks(ctx);
   }
 } catch (e) {
