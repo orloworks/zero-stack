@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.7.0 (2026-11-30)
+
+Run it with `bun create zero-stack@0.7.0 <dir>` or `bunx github:orloworks/zero-stack#v0.7.0 <dir>`. An app made with v0.6.0 upgrades with `upgrade` (docs/upgrading.md).
+
+- **Emptied lists (`--marketing`):** an app that empties `LISTS` in `src/app/lists.ts` now passes `bun run verify`; the generated `tests/consent-db.test.ts` read the lists in a way that stopped type-checking once the list was empty.
 
 - **Subscribe form on another site (`--marketing`, #115):** `FORM_ORIGINS` in `src/app/lists.ts` lists the other sites allowed to post the subscribe form (none by default). `POST /api/lists/subscribe` accepts the app's own or a listed `Origin`, refuses a missing or other one, requires a Turnstile token solved on that origin's hostname, and answers a plain form post with a 303 to the app's own `/check-inbox` page; no parameter changes where it lands and no CORS header is sent. `AGENTS.md` carries the HTML snippet (Cloudflare's Turnstile script tag, the widget with the public site key, the form); the setup guide gains the step to add the other site's hostname to the Turnstile widget.
 - **Stats marketing section (`--stats --marketing`, #192):** the Overview and `GET /api/stats` show confirmed and pending subscribers per declared list, the addresses confirmed on at least one list, and unsubscribes in the last 30 days, read through a new read-only `consentStats()` in `src/consent.ts`. Apps without both flags are unchanged, except that `src/consent.ts` gains the entry point.
