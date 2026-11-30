@@ -1,6 +1,8 @@
 import type { SQL } from "void/db";
+import { auditRow, PAGE_SIZE } from "./admin";
 import { LISTS } from "./app/lists";
-import { consentState, type ListDecl, nextConsent } from "./lib/consent-core";
+import { consentState, type ListDecl, mayReceive, nextConsent } from "./lib/consent-core";
+import { csvOf } from "./lib/csv";
 import { send } from "./mail";
 
 // Consent for marketing mail: who asked for which list, and what they confirmed. Routes and pages call these named entry points, never the tables.
@@ -23,7 +25,10 @@ export const SUBSCRIBER_REMOVAL_FAILED = {
 // void/db and @schema are imported on use: Void's plugin loads auth.ts (and so this file) at startup, where bindings are not available.
 const store = async () => ({ ...(await import("void/db")), ...(await import("@schema")) });
 
-export const findList = (name: unknown): ListDecl | undefined => (LISTS as readonly ListDecl[]).find((l) => l.name === name);
+// LISTS is `as const`: read as any number of lists, so an emptied list still type-checks.
+const lists: readonly ListDecl[] = LISTS;
+const listNames = () => lists.map((l) => l.name);
+export const findList = (name: unknown): ListDecl | undefined => lists.find((l) => l.name === name);
 const wordingOf = (l: ListDecl) => `${l.label}: ${l.description}`;
 
 export function normalizeEmail(raw: unknown): string | null {
@@ -34,7 +39,20 @@ export function normalizeEmail(raw: unknown): string | null {
 const tokenOf = (raw: unknown): string | null => (typeof raw === "string" && raw.length > 0 && raw.length <= 200 ? raw : null);
 const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
-type Ask = { origin: string; page: string }; // the app's own origin (for the link) and the page the person was asked on
+type Ask = { origin: string; page: string; source?: "form" | "admin" }; // the app's own origin (for the link), the page the person was asked on, and how (default the form)
+type Store = Awaited<ReturnType<typeof store>>;
+type Audit = ReturnType<typeof auditRow>;
+// Why a request mailed or did not: the admin page says it; the public form never does.
+type Requested = "mailed" | "confirmed" | "recent" | "ceiling" | "gone";
+
+// An audit row written only while `where` matches a consent row, in the same batch as the change it records: a request that changed nothing writes no entry.
+const auditWhere = ({ db, sql, consent, auditEntry }: Store, row: Audit, where: ReturnType<typeof sql>) =>
+  db.insert(auditEntry).select((qb) => {
+    const cols = Object.fromEntries(Object.entries(row).map(([k, v]) => [k, sql`${v instanceof Date ? v.getTime() : v}`.as(k)]));
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- drizzle's insert-select typing cannot see that the named columns match audit_entry
+    const named = cols as never;
+    return qb.select(named).from(consent).where(where).limit(1) as never;
+  });
 
 const logCeiling = () => console.warn(`marketing: the hourly ceiling of ${CEILING_PER_HOUR} confirmation mails is reached; a request was not mailed`);
 const hourOf = (d: Date) => Math.floor(d.getTime() / (60 * 60 * 1000));
@@ -42,8 +60,10 @@ const hourOf = (d: Date) => Math.floor(d.getTime() / (60 * 60 * 1000));
 // The one way a confirmation mail is requested. Claim-then-mail-then-free, as the invites module does. Three claims, each one conditional write, taken in this order:
 // the address's ten-minute slot (subscriber.last_mail_at), then a slot under the app-wide hourly ceiling (mail_ceiling, a counter per clock hour), then the consent row.
 // A claim that fails gives back the ones before it and sends nothing, so two requests at once mail once and the ceiling counts real sends; a mail that fails gives all of them back.
-async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
-  const { db, eq, and, or, ne, isNull, lt, sql, subscriber, consent, mailCeiling } = await store();
+// `audit`: an admin's add, whose entry is written in one batch with the consent row (and taken out again if the mail fails).
+async function request(email: string, list: ListDecl, ask: Ask, audit?: Audit): Promise<Requested> {
+  const st = await store();
+  const { db, eq, and, or, ne, isNull, lt, sql, subscriber, consent, mailCeiling, auditEntry } = st;
   const now = new Date();
   const since = new Date(now.getTime() - RESEND_MS);
   const hour = hourOf(now);
@@ -51,7 +71,7 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
   // nothing). An address is not kept unless it is mailed: whichever request made the row takes it away again, in one conditional delete, when no mail goes out.
   const created = (await db.insert(subscriber).values({ id: crypto.randomUUID(), email, unsubscribeToken: randomToken(), createdAt: now, lastMailAt: null }).onConflictDoNothing().returning({ id: subscriber.id })).length === 1;
   const sub = (await db.select().from(subscriber).where(eq(subscriber.email, email)).limit(1))[0];
-  if (!sub) return; // removed between the insert and this read (an account deletion): nothing to mail, and the answer is the same as for any address
+  if (!sub) return "gone"; // removed between the insert and this read (an account deletion): nothing to mail, and the answer is the same as for any address
   const row = (await db.select().from(consent).where(and(eq(consent.subscriberId, sub.id), eq(consent.list, list.name))).limit(1))[0];
   const sent = (await db.select({ sent: mailCeiling.sent }).from(mailCeiling).where(eq(mailCeiling.hour, hour)).limit(1))[0]?.sent ?? 0;
   const mailedRecently = !!sub.lastMailAt && sub.lastMailAt > since;
@@ -63,7 +83,7 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
   if (!next.mail) {
     if (sent >= CEILING_PER_HOUR && !mailedRecently && row?.state !== "confirmed") logCeiling();
     await dropIfUnused();
-    return;
+    return row?.state === "confirmed" ? "confirmed" : mailedRecently ? "recent" : "ceiling";
   }
   // 1. The address's slot: one mail per address per ten minutes, whichever list it is for.
   const slot = await db
@@ -71,7 +91,7 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
     .set({ lastMailAt: now })
     .where(and(eq(subscriber.id, sub.id), or(isNull(subscriber.lastMailAt), lt(subscriber.lastMailAt, since))))
     .returning({ id: subscriber.id });
-  if (!slot.length) return await dropIfUnused();
+  if (!slot.length) return (await dropIfUnused(), "recent");
   const freeSlot = () => db.update(subscriber).set({ lastMailAt: sub.lastMailAt }).where(and(eq(subscriber.id, sub.id), eq(subscriber.lastMailAt, now)));
   // 2. A slot under the hourly ceiling: the counter row is created at 1 or raised by 1, and only while it is under the ceiling.
   const ceiling = await db
@@ -82,33 +102,35 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
   if (!ceiling.length) {
     logCeiling();
     await freeSlot();
-    return await dropIfUnused();
+    return (await dropIfUnused(), "ceiling");
   }
   const freeCeiling = () => db.update(mailCeiling).set({ sent: sql`${mailCeiling.sent} - 1` }).where(and(eq(mailCeiling.hour, hour), sql`${mailCeiling.sent} > 0`));
   // 3. The consent row.
   const token = randomToken();
-  const fresh = { state: "pending", source: "form", page: ask.page, wording: wordingOf(list), requestedAt: now, confirmedAt: null, withdrawnAt: null, withdrawnHow: null, confirmToken: token };
+  const fresh = { state: "pending", source: ask.source ?? "form", page: ask.page, wording: wordingOf(list), requestedAt: now, confirmedAt: null, withdrawnAt: null, withdrawnHow: null, confirmToken: token };
   let claimed: { id: string }[];
   try {
-    claimed = row
-      ? await db
+    const write = row
+      ? db
           .update(consent)
           .set(fresh)
           .where(and(eq(consent.subscriberId, sub.id), eq(consent.list, list.name), ne(consent.state, "confirmed")))
           .returning({ id: consent.subscriberId })
-      : await db.insert(consent).values({ subscriberId: sub.id, list: list.name, ...fresh }).onConflictDoNothing().returning({ id: consent.subscriberId });
+      : db.insert(consent).values({ subscriberId: sub.id, list: list.name, ...fresh }).onConflictDoNothing().returning({ id: consent.subscriberId });
+    // The audit entry lands only if the row now holds this request's token, so a write that matched nothing records nothing.
+    claimed = audit ? (await db.batch([write, auditWhere(st, audit, sql`${consent.confirmToken} = ${token}`)]))[0] : await write;
   } catch (e) {
     // The write failed (a deletion removed the subscriber after the claims, so the foreign key refuses): the slots go back. A subscriber that is gone answers like any
     // address; any other failure is the caller's to see.
     await freeCeiling();
     await freeSlot();
     if ((await db.select({ id: subscriber.id }).from(subscriber).where(eq(subscriber.id, sub.id)).limit(1)).length) throw e;
-    return;
+    return "gone";
   }
   if (!claimed.length) {
     await freeCeiling(); // confirmed meanwhile, or another request wrote the row first
     await freeSlot();
-    return await dropIfUnused();
+    return (await dropIfUnused(), "confirmed");
   }
   try {
     await send(email, "Confirm your subscription", `${ask.origin}/confirm?token=${token}`, `Confirm that you want ${list.label} (${list.description}) at this address. Open this link, then press Confirm:`);
@@ -120,6 +142,7 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
         const { state, source, page, wording, requestedAt, confirmedAt, withdrawnAt, withdrawnHow, confirmToken } = row;
         await db.update(consent).set({ state, source, page, wording, requestedAt, confirmedAt, withdrawnAt, withdrawnHow, confirmToken }).where(mine);
       } else await db.delete(consent).where(mine);
+      if (audit) await db.delete(auditEntry).where(eq(auditEntry.id, audit.id)); // nothing was asked of the inbox, so nothing is recorded
       await freeCeiling();
       await freeSlot();
       await dropIfUnused();
@@ -129,6 +152,7 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
     }
     throw e;
   }
+  return "mailed";
 }
 
 export const PURGE_BATCH = 100; // subscribers removed per run of the daily job (crons/purge-pending.ts)
@@ -223,7 +247,7 @@ export async function unsubscribe(rawToken: unknown, scope: { list: string } | "
 // confirmed and pending rows (a pending row past its link's lifetime counts until the purge removes it); `subscribers`, the addresses with a confirmed
 // consent on any declared list; `unsubscribed30d`, rows withdrawn in the last 30 days. Rows for a list that is no longer declared are ignored.
 export async function consentStats(now: Date = new Date()) {
-  const names = (LISTS as readonly ListDecl[]).map((l) => l.name);
+  const names = listNames();
   const lists = Object.fromEntries(names.map((n) => [n, { confirmed: 0, pending: 0 }]));
   if (!names.length) return { lists, subscribers: 0, unsubscribed30d: 0 };
   const { db, sql, eq, gte, inArray, consent } = await store();
@@ -250,4 +274,78 @@ export async function removeSubscriber(email: string): Promise<void> {
     db.delete(consent).where(inArray(consent.subscriberId, db.select({ id: subscriber.id }).from(subscriber).where(eq(subscriber.email, e)))),
     db.delete(subscriber).where(eq(subscriber.email, e)),
   ]);
+}
+
+// ---- the admin Subscribers page ---------------------------------------------------------------------------------------------------
+// Each entry point is bound to the admin (`actor`) and writes the change and its audit entry in one batch, so a change is never unrecorded.
+
+type Actor = { id: string; email: string };
+export type AdminResult = { ok: true; message: string } | { ok: false; message: string };
+
+// "Add": the ordinary confirmation mail, as the form sends it. The address is pending, and gets nothing, until its owner presses Confirm.
+export async function addSubscriber(actor: Actor, rawEmail: unknown, listName: unknown, origin: string): Promise<AdminResult> {
+  const join = parseJoin(rawEmail, listName);
+  if (join === "bad-email") return { ok: false, message: "Enter a valid email address." };
+  if (join === "bad-list") return { ok: false, message: "Choose a list." };
+  const { email, list } = join;
+  const audit = auditRow({ actor, verb: "add-subscriber", target: { id: null, email }, detail: list.name });
+  const out = await request(email, list, { origin, page: "/admin/subscribers", source: "admin" }, audit);
+  if (out === "mailed") return { ok: true, message: `Confirmation mail requested for ${email}. They are subscribed to ${list.label} once they press Confirm.` };
+  if (out === "confirmed") return { ok: false, message: `${email} is already subscribed to ${list.label}.` };
+  if (out === "recent") return { ok: false, message: `A confirmation mail went to ${email} in the last ten minutes. Try again later.` };
+  if (out === "ceiling") return { ok: false, message: "The hourly limit on confirmation mails is reached. Try again later." };
+  return { ok: false, message: "Couldn't add the address. Try again." };
+}
+
+// "Unsubscribe": a request that came by reply or by post, for one list or all ("all"). Takes effect at once, as the link does.
+export async function unsubscribeByAdmin(actor: Actor, rawEmail: unknown, scope: unknown): Promise<AdminResult> {
+  const email = normalizeEmail(rawEmail);
+  if (!email) return { ok: false, message: "Enter a valid email address." };
+  const list = scope === "all" ? "all" : findList(scope);
+  if (!list) return { ok: false, message: "Choose a list, or all lists." };
+  const st = await store();
+  const { db, eq, ne, sql, subscriber, consent } = st;
+  const which = list === "all" ? "every list" : list.label;
+  const where = sql`${consent.subscriberId} = (select ${subscriber.id} from ${subscriber} where ${eq(subscriber.email, email)}) and ${ne(consent.state, "unsubscribed")}${list === "all" ? sql`` : sql` and ${eq(consent.list, list.name)}`}`;
+  const audit = auditRow({ actor, verb: "unsubscribe", target: { id: null, email }, detail: list === "all" ? "all" : list.name });
+  // The entry first, while the rows it matches still say subscribed: a repeat, or an address with nothing to leave, writes neither.
+  const [, changed] = await db.batch([
+    auditWhere(st, audit, where),
+    db.update(consent).set({ state: "unsubscribed", withdrawnAt: new Date(), withdrawnHow: "admin", confirmToken: null }).where(where).returning({ id: consent.subscriberId }),
+  ]);
+  return changed.length ? { ok: true, message: `Unsubscribed ${email} from ${which}.` } : { ok: false, message: `${email} is not subscribed to ${which}.` };
+}
+
+export type SubscriberFilter = { q: string; list: string; state: string; page: number };
+
+// One row per subscriber and declared list, newest request first, 50 a page: how, where and when they were asked, what they were told, and what they did.
+export async function listSubscribers(f: SubscriberFilter) {
+  const { db, eq, and, desc, asc, sql, count, inArray, subscriber, consent } = await store();
+  const needle = `%${f.q.toLowerCase().replace(/[\\%_]/g, "\\$&")}%`;
+  const where = and(
+    inArray(consent.list, listNames()),
+    f.q ? sql`${subscriber.email} like ${needle} escape '\\'` : undefined,
+    findList(f.list) ? eq(consent.list, f.list) : undefined,
+    consentState(f.state) ? eq(consent.state, f.state) : undefined,
+  );
+  const rows = await db
+    .select({ email: subscriber.email, list: consent.list, state: consent.state, source: consent.source, page: consent.page, wording: consent.wording, requestedAt: consent.requestedAt, confirmedAt: consent.confirmedAt, withdrawnAt: consent.withdrawnAt, withdrawnHow: consent.withdrawnHow })
+    .from(consent)
+    .innerJoin(subscriber, eq(subscriber.id, consent.subscriberId))
+    .where(where).orderBy(desc(consent.requestedAt), asc(subscriber.email), asc(consent.list)).limit(PAGE_SIZE).offset((f.page - 1) * PAGE_SIZE);
+  const [{ n }] = await db.select({ n: count() }).from(consent).innerJoin(subscriber, eq(subscriber.id, consent.subscriberId)).where(where);
+  return { rows, total: n };
+}
+
+// "Export CSV": the addresses that may receive each declared list, one row per address and list.
+// shortcut: built in memory; a list of a few thousand fits, page through it when a list outgrows that.
+export async function receivableCsv(): Promise<string> {
+  const { db, eq, and, asc, inArray, subscriber, consent } = await store();
+  const rows = await db
+    .select({ email: subscriber.email, list: consent.list, state: consent.state, confirmedAt: consent.confirmedAt })
+    .from(consent)
+    .innerJoin(subscriber, eq(subscriber.id, consent.subscriberId))
+    .where(and(eq(consent.state, "confirmed"), inArray(consent.list, listNames())))
+    .orderBy(asc(consent.list), asc(subscriber.email));
+  return csvOf([["email", "list", "confirmed_at"], ...rows.filter((r) => mayReceive(r.state)).map((r) => [r.email, r.list, r.confirmedAt?.toISOString() ?? ""])]);
 }

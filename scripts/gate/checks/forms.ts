@@ -228,7 +228,16 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
       }
       check(rows("invite", "SELECT id FROM invite") === "[]", "invites are left after the forms check");
     }
-    console.log(`gate: forms: every admin action${config.inviteOnly ? " and invite action" : ""} posts to its page with JavaScript off and lands with one audit entry; a non-admin gets 404 and a cross-origin post is refused (403, or the admin middleware's 404), both changing nothing`);
+    if (config.marketing) {
+      // The Subscribers page's Add (a pending row and one confirmation mail) and Unsubscribe, each with its audit entry.
+      const asked = `form-asked-${ts}@forms.test`;
+      const subState = () => rows("consent", "SELECT c.list, c.state FROM consent c JOIN subscriber s ON s.id = c.subscriber_id WHERE s.email = ?", asked);
+      await adminAction("/admin/subscribers", "add", { email: asked, list: "newsletter" }, "add-subscriber", subState);
+      check(subState() === '[{"list":"newsletter","state":"pending"}]', `the Subscribers add left ${subState()}`);
+      await adminAction("/admin/subscribers", "unsubscribe", { email: asked, scope: "all" }, "unsubscribe", subState);
+      check(subState() === '[{"list":"newsletter","state":"unsubscribed"}]', `the Subscribers unsubscribe left ${subState()}`);
+    }
+    console.log(`gate: forms: every admin action${config.inviteOnly ? " and invite action" : ""}${config.marketing ? " and subscriber action" : ""} posts to its page with JavaScript off and lands with one audit entry; a non-admin gets 404 and a cross-origin post is refused (403, or the admin middleware's 404), both changing nothing`);
   }
 
   // ---- marketing: subscribe, confirm, unsubscribe ----

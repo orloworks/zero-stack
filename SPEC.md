@@ -493,14 +493,14 @@ finishing. No wrangler files, ever (Void migrates a root `wrangler.jsonc` itself
 
 The tracer for marketing mail: a person with no account joins a list, confirms from their inbox, and leaves again, and deleting an account takes its subscriber with it.
 **No marketing mail is sent**: the only mail is the one plain-text confirmation, through the transactional sender (`send()` in `src/mail.ts`, which stays for sign-in mail
-and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates, campaigns, the Account page tick, the sign-up checkbox, the admin Subscribers
-page and posting the form from another site are later tickets.
+and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates, campaigns, the Account page tick, the sign-up checkbox and posting the form
+from another site are later tickets. The admin Subscribers page is #114 (below).
 
 - **Lists** are declared in `src/app/lists.ts` (app-owned, data only; type-only imports): `LISTS`, each `{ name, label, description }`, shipping `newsletter`. `src/consent.ts` (scaffold-owned) imports and
   re-exports it. The declarations test checks the file (unique, lower-case names; a label and a description). Rows for an undeclared list are ignored.
 - **Records** (`db/schema/marketing.ts`, re-exported from `db/schema.ts`; migration from `void db generate`). `subscriber`: one row per address, lower case, unique, a random 256-bit
   unsubscribe token (unique, never expires, not signed), created time, and the time the last confirmation mail to it was requested (the per-address throttle); no user id. `mail_ceiling`: one row per clock hour with the count of confirmation mails sent in it. `consent`: one row per subscriber and list (primary key), the current state only (`pending`, `confirmed`,
-  `unsubscribed`), source, page, the exact wording shown (`label: description`), requested, confirmed and withdrawn times, how it was withdrawn (`link` or `one-click`), a random confirm
+  `unsubscribed`), source, page, the exact wording shown (`label: description`), requested, confirmed and withdrawn times, how it was withdrawn (`link`, `one-click` or `admin`), a random confirm
   token (unique, valid seven days from the request, cleared on withdrawal). Asking again overwrites the row.
 - **The consent module** (`src/consent.ts`; pages and routes call its named entry points, never the tables): `requestJoin` (the form), `requestAgain` ("Subscribe again", found by
   unsubscribe token), `readConfirmation` (a read that never writes), `confirm` (the Confirm press), `unsubscribe` (one list or everything), `removeSubscriber` (throws on failure).
@@ -535,7 +535,20 @@ page and posting the form from another site are later tickets.
   same; this list leaves the other alone and everything covers all; "Subscribe again" mails and does not confirm; both deletion paths remove the subscriber and consent rows, and with an aborting
   trigger on `subscriber` (added and dropped by the gate) the account is not deleted; an unverified account's deletion leaves the address's confirmed subscription alone. With `--payments` the payments checks also prove that failing removal leaves the subscription uncancelled and the
   files intact. `svelte-upgrade-marketing` edits the lists file and upgrades with no conflict.
-- `AGENTS.md` gets a Marketing mail section: where lists are declared, the confirmation invariant, and no marketing mail through the transactional sender.
+- **Admin Subscribers page** (#114; `pages/admin/subscribers.svelte` and `.server.ts`, `routes/api/admin/subscribers/export.ts`, all scaffold-owned; the admin layout, app-owned, gains
+  "Subscribers" after Invites, or after Users without `--invite-only`, by an anchored edit). Search by email (any case; `%` and `_` are literal), filter by list and state, 50 a page, newest request first;
+  each row shows the list and state, the source and page, the wording shown, and the requested, confirmed and withdrawn times. **Add** (one address and one list) is a request through the same
+  claims as the form (source `admin`, page `/admin/subscribers`) and mails the ordinary confirmation: the address is pending until its owner presses Confirm; an add for a confirmed address, inside
+  the ten minutes or over the hourly ceiling says so and mails nothing. **Unsubscribe** (one list or every list) takes effect at once (`withdrawn_how` `admin`). Both are consent-module entry
+  points bound to the admin (`addSubscriber`, `unsubscribeByAdmin`) that write the change and its audit entry in one batch (the entry is an insert-select that lands only when the change
+  matched a row; a failed mail takes the add's entry out again). New audit verbs `add-subscriber` and `unsubscribe` (list name, or `all`, in `detail`) are declared in
+  `src/lib/admin-display.ts` with the others, so the audit page renders them; deleting a user clears their email from these entries as from every other. **Export CSV**
+  (`GET /api/admin/subscribers/export`, a download) holds `email,list,confirmed_at`, one row per confirmed address and declared list; a cell starting with `=`, `+`, `-`, `@`, a tab or a
+  carriage return gets a leading `'`, and a cell with a comma, quote or line break is quoted (`src/lib/csv.ts`). There is no import, and the page says why. The page, the export and both actions answer 404
+  to anyone but an admin; each action calls `requireSameOrigin` first. Generated test `tests/subscribers-db.test.ts`: the entry points refuse a non-admin; add and unsubscribe land with their
+  audit entry or not at all; two adds at once mail once; the CSV holds only receivable addresses and escapes. Gate: the marketing module's step 9 (404s, Origin, search, filters, paging, add and
+  the Confirm press, unsubscribe, the audit page, the CSV, the empty state, audit redaction on deletion) and the forms module's two Subscribers actions with JavaScript off.
+- `AGENTS.md` gets a Marketing mail section: where lists are declared, the confirmation invariant, no marketing mail through the transactional sender, and the Subscribers page.
 
 ## `--stats` (svelte; spec #188, ticket #189)
 

@@ -1,5 +1,5 @@
 // Pure display helpers for the admin pages (no server imports, so a page component can use them in the browser).
-export type Verb = "ban" | "unban" | "revoke-session" | "revoke-sessions" | "delete-user" | "send-link" | "invite" | "revoke-invite" | "send-invite" | "set-feature" | "set-override" | "set-setting" | "reset-setting";
+export type Verb = "ban" | "unban" | "revoke-session" | "revoke-sessions" | "delete-user" | "send-link" | "invite" | "revoke-invite" | "send-invite" | "set-feature" | "set-override" | "set-setting" | "reset-setting" | "add-subscriber" | "unsubscribe";
 
 const VERBS: Record<Verb, string> = {
   ban: "banned",
@@ -15,6 +15,8 @@ const VERBS: Record<Verb, string> = {
   "set-override": "set feature",
   "set-setting": "set setting",
   "reset-setting": "reset setting",
+  "add-subscriber": "asked for a confirmation from",
+  unsubscribe: "unsubscribed",
 };
 
 const isVerb = (v: string): v is Verb => Object.hasOwn(VERBS, v);
@@ -28,6 +30,9 @@ export function describeAudit(r: { actorEmail: string | null; verb: string; targ
   if (r.verb === "set-feature") return `${r.actorEmail ?? "A deleted admin"} ${VERBS["set-feature"]} ${r.detail ?? "a feature"}${change}`;
   if (r.verb === "set-override") return `${r.actorEmail ?? "A deleted admin"} ${VERBS["set-override"]} ${r.detail ?? "a feature"} for ${r.targetEmail ?? "a deleted user"}${change}`;
   if (r.verb === "set-setting" || r.verb === "reset-setting") return `${r.actorEmail ?? "A deleted admin"} ${VERBS[r.verb]} ${r.detail ?? "a setting"}${change}`;
+  // A subscriber change keeps the list's name in `detail` ("all" for every list).
+  if (r.verb === "add-subscriber" || r.verb === "unsubscribe")
+    return `${r.actorEmail ?? "A deleted admin"} ${VERBS[r.verb]} ${r.targetEmail ?? "a deleted address"} ${r.verb === "unsubscribe" ? "from" : "for"} ${r.detail === "all" ? "every list" : (r.detail ?? "a list")}`;
   const reason = r.verb === "ban" && r.detail ? ` (${r.detail})` : "";
   const target = r.verb === "delete-user" ? "a user" : (r.targetEmail ?? "a deleted user");
   return `${r.actorEmail ?? "A deleted admin"} ${isVerb(r.verb) ? VERBS[r.verb] : r.verb} ${target}${change}${reason}`;

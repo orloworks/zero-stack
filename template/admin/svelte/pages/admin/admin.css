@@ -48,6 +48,7 @@
 .admin legend { padding: 0; }
 .admin .choice { display: inline-flex; align-items: center; gap: 0.4rem; margin-right: 1.5rem; white-space: nowrap; }
 .admin .radio .hint { display: block; margin-left: 1.6rem; }
+.admin select { font: inherit; max-width: 100%; }
 .admin button { font: inherit; padding: 0.4rem 0.8rem; cursor: pointer; }
 .admin button:disabled { cursor: wait; opacity: 0.6; }
 .admin .hint { color: var(--a-muted); font-size: 0.9rem; margin: 0.25rem 0 0; }
