@@ -142,11 +142,24 @@ export async function staticChecks(ctx: Ctx): Promise<void> {
       const connect = want[2 + steps.findIndex((s) => s.id === "cloudflare-connect")]!;
       // Every row, from the fakes: the three sign-ins pass (fake status, infisical, cf); every other step and the remote names fail (nothing is stored,
       // the app is not connected, APP_HOST is unset, the fake void refuses the account reads, and the new app is not linked).
-      const PASSING = new Set(["cloudflare-login", "infisical-login", "cf-login"]);
+      // The other-site Turnstile row (--marketing, #115) passes too: a fresh app declares no other origin, so there is nothing to do.
+      const PASSING = new Set(["cloudflare-login", "infisical-login", "cf-login", "turnstile-other-site"]);
       const expected = new Map(want.map((r, i) => [r, i < 2 || (i < want.length - 1 && PASSING.has(steps[i - 2]!.id)) ? "PASS" : "FAIL"]));
       for (const [row, res] of expected)
         if (base.rows.get(row) !== res) throw new Error(`doctor row "${row}" is ${base.rows.get(row)}, wanted ${res}:\n${base.out}`);
       if (base.code !== 1 || !base.out.includes("Start with the first FAIL.")) throw new Error(`doctor exited ${base.code}:\n${base.out}`);
+      // Once an other-site origin is declared, that row fails until its hostname is on the widget (the fake cf lists no widget).
+      const otherSite = steps.findIndex((s) => s.id === "turnstile-other-site");
+      if (otherSite >= 0) {
+        const listsFile = join(app, "src/app/lists.ts"), lists = readFileSync(listsFile, "utf8");
+        const declared = lists.replace("export const FORM_ORIGINS: ReadonlyArray<string> = [];", 'export const FORM_ORIGINS: ReadonlyArray<string> = ["https://www.other-site.test"];');
+        if (declared === lists) throw new Error("src/app/lists.ts has no empty FORM_ORIGINS to declare an origin in");
+        restore.push(() => writeFileSync(listsFile, lists));
+        writeFileSync(listsFile, declared);
+        const row = want[2 + otherSite]!, got = doctor().rows.get(row);
+        writeFileSync(listsFile, lists);
+        if (got !== "FAIL") throw new Error(`doctor row "${row}" with an origin declared and not on the widget is ${got}, wanted FAIL`);
+      }
       // Signed out of Cloudflare: step 1 fails, every later row is NOT CHECKED (never FAIL), the exit is non-zero.
       const out = doctor({ FAKE_CF_STATUS: "1" });
       for (const [i, row] of want.entries()) {

@@ -255,3 +255,20 @@ test("svelte apps with marketing or a file sweep document their scheduled jobs a
   expect(text({})).not.toContain("## Scheduled jobs");
   expect(text({ framework: "react", storage: true, admin: true })).not.toContain("## Scheduled jobs");
 });
+
+test("with --marketing, AGENTS.md carries the other-site snippet (Turnstile script, widget, plain form to the subscribe route) and its setup row; without, neither (#115)", async () => {
+  const { writeAgentFiles } = await import("../../src/agent-files");
+  const text = (extra: Record<string, unknown>) => {
+    const dir = tmp();
+    writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
+    writeAgentFiles(dir, { name: "app", framework: "svelte", tailwind: false, shadcn: false, zodRpc: false, auth: true, admin: true, turnstile: true, email: true, ...extra });
+    return readFileSync(join(dir, "AGENTS.md"), "utf8");
+  };
+  const on = text({ marketing: true });
+  const html = /```html\n([\s\S]*?)```/.exec(on)?.[1] ?? "";
+  for (const s of ['<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>', '<form method="post" action="https://<app-host>/api/lists/subscribe">', 'name="email"', 'name="list" value="newsletter"', '<div class="cf-turnstile" data-sitekey="<site key>"></div>'])
+    expect(html).toContain(s);
+  for (const s of ["`FORM_ORIGINS` in `src/app/lists.ts`", "303 to the app's own `/check-inbox` page", "No CORS header is sent", "Add the other site's hostname to the Turnstile widget"]) expect(on).toContain(s);
+  const off = text({});
+  for (const s of ["```html", "FORM_ORIGINS", "other site's hostname"]) expect(off).not.toContain(s);
+});

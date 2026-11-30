@@ -14,13 +14,18 @@ export type ListAnswer = { ok: boolean; message: string };
 
 // Subscribe: the Turnstile token first (the widget's form field, or a header from a script), then "Check your inbox to confirm" at once for every address, new,
 // pending, confirmed or unsubscribed: the claim and the mail happen after the response, so neither the answer nor its timing says who subscribes.
-export async function subscribeRequest(c: Ctx, f: Record<string, string>, captcha?: string): Promise<ListAnswer> {
+// `from` is the request's Origin, already checked: the app's own, or one of FORM_ORIGINS (the form on another site). The token must have been solved on that
+// origin's hostname, and the consent row records which site asked.
+export async function subscribeRequest(c: Ctx, f: Record<string, string>, from: string, captcha?: string): Promise<ListAnswer> {
   const token = captcha ?? f["cf-turnstile-response"] ?? "";
-  if (!(await verifyTurnstile(token, turnstileSecret(env.TURNSTILE_SECRET_KEY, env.BETTER_AUTH_URL)))) return { ok: false, message: "The verification check failed. Reload the page and try again." };
+  if (!(await verifyTurnstile(token, turnstileSecret(env.TURNSTILE_SECRET_KEY, env.BETTER_AUTH_URL), [new URL(from).hostname])))
+    return { ok: false, message: "The verification check failed. Reload the page and try again." };
   const join = parseJoin(f.email, f.list ?? lists[0]?.name);
   if (join === "bad-email") return { ok: false, message: "Enter a valid email address." };
   if (join === "bad-list") return { ok: false, message: "That list doesn't exist." };
-  afterResponse(c, requestJoin(join.email, join.list.name, { origin: new URL(c.req.url).origin, page: "/subscribe" }), "subscribe confirmation mail");
+  const own = new URL(c.req.url).origin;
+  const ask = from === own ? { origin: own, page: "/subscribe" } : { origin: own, page: from, source: "site" as const };
+  afterResponse(c, requestJoin(join.email, join.list.name, ask), "subscribe confirmation mail");
   return { ok: true, message: CHECK_INBOX };
 }
 

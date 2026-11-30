@@ -23,24 +23,27 @@ it("reads JSON, urlencoded and multipart bodies, ignores non-strings, and gives 
 
 // verifyTurnstile(): fails closed, and an empty token never reaches Cloudflare (the test secret passes anything).
 const answer = (body: unknown, status = 200) => vi.fn(async () => new Response(JSON.stringify(body), { status }));
+const HOSTS = ["app.test"];
+const solved = (hostname?: string) => answer({ success: true, ...(hostname !== undefined && { hostname }) });
 
 it("refuses an empty token or secret before calling Cloudflare", async () => {
-  const f = answer({ success: true });
-  expect(await verifyTurnstile("", "secret", f)).toBe(false);
-  expect(await verifyTurnstile("token", "", f)).toBe(false);
-  expect(await verifyTurnstile("x".repeat(2049), "secret", f)).toBe(false);
+  const f = solved("app.test");
+  expect(await verifyTurnstile("", "secret", HOSTS, f)).toBe(false);
+  expect(await verifyTurnstile("", "1x0000000000000000000000000000000AA", HOSTS, f)).toBe(false); // the test secret would pass anything
+  expect(await verifyTurnstile("token", "", HOSTS, f)).toBe(false);
+  expect(await verifyTurnstile("x".repeat(2049), "secret", HOSTS, f)).toBe(false);
   expect(f).not.toHaveBeenCalled();
 });
 
 it("passes only on success true, and posts the secret and token to siteverify", async () => {
-  const f = answer({ success: true });
-  expect(await verifyTurnstile("token", "secret", f)).toBe(true);
+  const f = solved("app.test");
+  expect(await verifyTurnstile("token", "secret", HOSTS, f)).toBe(true);
   const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
   expect(String(init.body)).toBe("secret=secret&response=token");
-  expect(await verifyTurnstile("token", "secret", answer({ success: false }))).toBe(false);
-  expect(await verifyTurnstile("token", "secret", answer({ success: "true" }))).toBe(false);
-  expect(await verifyTurnstile("token", "secret", answer({}))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, answer({ success: false }))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, answer({ success: "true" }))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, answer({}))).toBe(false);
 });
 
 it("afterResponse hands the work to waitUntil, logs a failure instead of throwing, and copes with no execution context", async () => {
@@ -56,7 +59,17 @@ it("afterResponse hands the work to waitUntil, logs a failure instead of throwin
 });
 
 it("fails closed on a non-2xx answer, a body that is not JSON and a network error", async () => {
-  expect(await verifyTurnstile("token", "secret", answer({ success: true }, 500))).toBe(false);
-  expect(await verifyTurnstile("token", "secret", vi.fn(async () => new Response("<html>")))).toBe(false);
-  expect(await verifyTurnstile("token", "secret", vi.fn(async () => { throw new Error("offline"); }))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, answer({ success: true, hostname: "app.test" }, 500))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, vi.fn(async () => new Response("<html>")))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, vi.fn(async () => { throw new Error("offline"); }))).toBe(false);
+});
+
+it("refuses a token solved on a hostname that is not allowed, or with none reported", async () => {
+  expect(await verifyTurnstile("token", "secret", HOSTS, solved("evil.example"))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, solved("sub.app.test"))).toBe(false);
+  expect(await verifyTurnstile("token", "secret", HOSTS, solved())).toBe(false);
+  expect(await verifyTurnstile("token", "secret", ["www.acme.test", "app.test"], solved("www.acme.test"))).toBe(true);
+  // Only Cloudflare's always-pass test secret may report example.com for any site (turnstileSecret() refuses it off localhost).
+  expect(await verifyTurnstile("token", "secret", HOSTS, solved("example.com"))).toBe(false);
+  expect(await verifyTurnstile("token", "1x0000000000000000000000000000000AA", HOSTS, solved("example.com"))).toBe(true);
 });

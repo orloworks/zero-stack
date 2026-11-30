@@ -240,6 +240,7 @@ function doctorRun(c: ReturnType<typeof cfg>, env: Record<string, string> = {}, 
   writeFileSync(join(dir, "void.config.ts"), "export default { email: { from: 'hi@mail.acme.com' } };\n");
   mkdirSync(join(dir, "src/app"), { recursive: true });
   writeFileSync(join(dir, "src/app/legal.ts"), 'export const CONTROLLER = { name: "Acme Ltd", contact: "privacy@acme.test" };\n');
+  writeFileSync(join(dir, "src/app/lists.ts"), readFileSync(join(import.meta.dir, "../../template/marketing/svelte/src/app/lists.ts"), "utf8").replace("= [];", '= ["https://www.acme.test"];'));
   writeFileSync(join(dir, ".env"), "STRIPE_SECRET_KEY=sk_test_abc\nSTRIPE_WEBHOOK_SECRET=whsec_abc\n");
   const bin = join(dir, "fakebin");
   mkdirSync(join(dir, "node_modules/.bin"), { recursive: true });
@@ -253,6 +254,7 @@ function doctorRun(c: ReturnType<typeof cfg>, env: Record<string, string> = {}, 
     '[ "$1 $2" = "secret list" ] && { echo "$LISTED"; exit 0; }',
     '[ "$1 $2" = "cloudflare status" ] && exit "${CF_STATUS:-0}"',
     '[ "$1 $2" = "auth whoami" ] && echo \'"authenticated": true\'',
+    '[ "$1 $2 $3" = "turnstile widgets list" ] && { echo \'"domains": ["app.example.com", "www.acme.test"]\'; exit 0; }',
     '[ "$1 $2" = "r2 buckets" ] && { if [ -n "$BUCKETS_RAW" ]; then printf "%s\n" "$BUCKETS_RAW"; else printf "%s\n" $BUCKETS; fi; exit 0; }',
     '[ "$1 $2" = "db status" ] && { echo "${DB_OUT:-1 migration}"; exit 0; }',
     "exit 0",
@@ -386,6 +388,42 @@ test("the Name the data controller step fails while src/app/legal.ts holds a pla
   expect(verify()).not.toBe(0); // the contact is still the placeholder
   write(shipped.replace("Your Company (placeholder)", "Acme Ltd").replace("privacy@example.com", "privacy@acme.test"));
   expect(verify()).toBe(0);
+});
+
+// #115: the other-site step passes with no other origin declared (nothing to do), and otherwise only when the widget lists every declared origin's hostname.
+test("the other-site Turnstile step checks each FORM_ORIGINS hostname against the widget, and only with --marketing", () => {
+  expect(stepsFor(cfg({ turnstile: true })).some((s) => s.id === "turnstile-other-site")).toBe(false);
+  const ids = stepsFor(cfg({ marketing: true })).map((s) => s.id);
+  expect(ids.indexOf("turnstile-other-site")).toBe(ids.indexOf("turnstile-widget") + 1);
+  const step = STEPS.find((s) => s.id === "turnstile-other-site")!;
+  const dir = mkTmp("zs-origins-");
+  const bin = join(dir, "fakebin");
+  mkdirSync(bin);
+  writeFileSync(join(bin, "cf"), '#!/bin/sh\necho "$*" >> "$CF_LOG"\nprintf "%s\\n" "$WIDGETS"\n');
+  chmodSync(join(bin, "cf"), 0o755);
+  const log = join(dir, "cf.log");
+  const verify = (widgets = "") => {
+    writeFileSync(log, "");
+    return Bun.spawnSync(["bash", "-c", step.verify], { cwd: dir, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, WIDGETS: widgets, CF_LOG: log } }).exitCode;
+  };
+  expect(verify()).not.toBe(0); // no lists file
+  mkdirSync(join(dir, "src/app"), { recursive: true });
+  const shipped = readFileSync(join(import.meta.dir, "../../template/marketing/svelte/src/app/lists.ts"), "utf8");
+  const write = (origins: string) => writeFileSync(join(dir, "src/app/lists.ts"), shipped.replace("export const FORM_ORIGINS: ReadonlyArray<string> = [];", `export const FORM_ORIGINS: ReadonlyArray<string> = [${origins}];`));
+  write("");
+  expect(verify("www.acme.com")).toBe(0); // nothing declared (the comment's example origin is not read): nothing to do
+  expect(readFileSync(log, "utf8")).toBe(""); // and cf is not called
+  write('"https://www.acme.test", "http://localhost:4321"');
+  const json = (domains: string[]) => JSON.stringify({ result: [{ sitekey: "0x4", domains }] }, null, 2);
+  expect(verify(json(["app.example.com"]))).not.toBe(0);
+  expect(verify(json(["app.example.com", "www.acme.test"]))).not.toBe(0); // localhost missing
+  expect(verify(json(["app.example.com", "www.acme.test", "localhost"]))).toBe(0);
+  expect(readFileSync(log, "utf8")).toBe("turnstile widgets list\n");
+  expect(verify("│ 0x4 │ app.example.com, x.www.acme.test, localhost │")).not.toBe(0); // a look-alike is not the host
+  expect(verify("│ 0x4 │ app.example.com, www.acme.test, localhost │")).toBe(0);
+  write('\n  "https://www.acme.test",\n');
+  expect(verify(json(["www.acme.test"]))).toBe(0);
+  expect(verify(json(["acme.test"]))).not.toBe(0);
 });
 
 test("doctor: APP_HOST unset fails the Deploy row with the command to run, and curl is not called", () => {

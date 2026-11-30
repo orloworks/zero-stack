@@ -35,9 +35,11 @@ export function requireAdmin(c: Parameters<typeof requireAuth>[0]) {
 }
 
 // A browser always sends Origin on a cross-site POST; a missing or foreign one is refused before anything runs (as Better Auth's own MISSING_OR_NULL_ORIGIN).
-export function requireSameOrigin(c: { req: { header: (n: string) => string | undefined; url: string } }) {
+// `also` lists other origins one route accepts (the subscribe route's FORM_ORIGINS); returns the request's origin.
+export function requireSameOrigin(c: { req: { header: (n: string) => string | undefined; url: string } }, also: readonly string[] = []): string {
   const origin = c.req.header("origin");
-  if (!origin || origin !== new URL(c.req.url).origin) throw new HTTPException(403, { message: "Forbidden" });
+  if (!origin || (origin !== new URL(c.req.url).origin && !also.includes(origin))) throw new HTTPException(403, { message: "Forbidden" });
+  return origin;
 }
 
 export const setPasswordLink = (user: Person): boolean => INVITE_ONLY && user.emailVerified !== true;

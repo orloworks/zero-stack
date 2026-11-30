@@ -86,7 +86,7 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
     check(noToken.status === 400, `a subscribe with no Turnstile token -> ${noToken.status}, expected 400`);
     for (const [what, origin] of [["no Origin", "none"], ["a foreign Origin", { foreign: "https://evil.example" }]] as const) {
       const r = await subscribe(ann, { origin });
-      check(r.status === 403, `a subscribe with ${what} -> ${r.status}, expected 403 (the other-site form is a later ticket)`);
+      check(r.status === 403, `a subscribe with ${what} -> ${r.status}, expected 403 (no other origin is declared yet)`);
     }
     check((await subscribe(ann, { list: "nope" })).status === 400 && (await subscribe("not-an-email")).status === 400, "a subscribe for an unknown list or a bad address was not 400");
     await Bun.sleep(500);
@@ -313,7 +313,96 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
     check((await act("unsubscribe", { email: audited, scope: "all" })).status === 200 && audits().some((r) => r.target_email === audited.toLowerCase()), "unsubscribing the user's address was not audited");
     check((await h.request("/api/auth/admin/remove-user", { body: { userId: h.idOf(audited) }, cookie: bossCookie, base: b })).ok && !q("SELECT 1 FROM audit_entry WHERE target_email = ? OR actor_email = ?", audited.toLowerCase(), audited.toLowerCase()).length, "deleting the user left their email in the audit log");
     console.log("gate: marketing: the CSV holds only confirmed addresses, one row per list; deleting a user clears their email from the subscriber audit entries");
+
+    await otherSiteChecks(ctx, original, { check, addr, consent });
   } finally {
     writeFileSync(envFile, original);
   }
+}
+
+// The subscribe form on another site (#115): the snippet in AGENTS.md, posted the way a browser posts it, from an origin declared in FORM_ORIGINS (the dev server
+// is restarted with one). It lands on the fixed page; an unlisted origin and none are refused with nothing written or mailed; no parameter moves the landing;
+// no response carries a CORS header. Restores the lists file and restarts before returning.
+type OtherSiteKit = {
+  check: (ok: unknown, what: string) => void;
+  addr: (n: string) => string;
+  consent: (email: string) => Record<string, any>[];
+};
+const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX"; // what Cloudflare's always-pass test secret accepts
+const OTHER = "https://www.other-site.test";
+
+async function otherSiteChecks({ app, h }: Ctx, env: string, k: OtherSiteKit): Promise<void> {
+  const { check } = k;
+  const listsFile = join(app, "src/app/lists.ts"), lists = readFileSync(listsFile, "utf8");
+  const declared = lists.replace("export const FORM_ORIGINS: ReadonlyArray<string> = [];", `export const FORM_ORIGINS: ReadonlyArray<string> = [${JSON.stringify(OTHER)}];`);
+  check(declared !== lists, "src/app/lists.ts has no empty FORM_ORIGINS to declare an origin in");
+  // The snippet as the owner pastes it: Cloudflare's script, the widget with the public site key, and a plain form whose fields the gate posts.
+  const html = /```html\n([\s\S]*?)```/.exec(readFileSync(join(app, "AGENTS.md"), "utf8"))?.[1] ?? "";
+  check(html.includes('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>') && html.includes('<div class="cf-turnstile" data-sitekey="<site key>"></div>'), "the AGENTS.md snippet lacks Cloudflare's Turnstile script tag or the widget with the site key");
+  const action = /<form method="post" action="https:\/\/<app-host>(\/[^"]*)">/.exec(html)?.[1];
+  check(action === "/api/lists/subscribe", `the AGENTS.md snippet posts to ${action}, not the subscribe route`);
+  const inputs = [...html.matchAll(/<input ([^>]*)>/g)].map((m) => [/name="([^"]+)"/.exec(m[1]!)?.[1] ?? "", /value="([^"]*)"/.exec(m[1]!)?.[1] ?? ""] as const);
+  check(JSON.stringify(inputs.map(([n]) => n).sort()) === '["email","list"]', `the AGENTS.md snippet's fields are ${JSON.stringify(inputs)}`);
+  try {
+    writeFileSync(listsFile, declared);
+    const b = await h.restart(env, {});
+    // The snippet's fields plus the token Cloudflare's script adds, form-encoded, as a browser sends a plain form post.
+    const post = (email: string, o: { origin?: string | null; query?: string; extra?: Record<string, string>; token?: boolean } = {}) =>
+      fetch(b + action + (o.query ?? ""), {
+        method: "POST", redirect: "manual",
+        headers: { "content-type": "application/x-www-form-urlencoded", ...(o.origin !== null && { origin: o.origin ?? OTHER }) },
+        body: new URLSearchParams({ ...Object.fromEntries(inputs), email, ...(o.token !== false && { "cf-turnstile-response": DUMMY_TOKEN }), ...o.extra }),
+      });
+    const responses: Response[] = [];
+    const sent = async (r: Promise<Response>) => { const res = await r; responses.push(res); return res; };
+    const landsOnFixedPage = (r: Response) => r.status === 303 && r.headers.get("location") === "/check-inbox";
+    const mails = (email: string) => h.mailUrls(SUBJECT, email, b, "/confirm"); // the dev inbox lives on the restarted server
+
+    // Refused: an unlisted origin and none are 403; a listed origin without a token is 400. Nothing is written or mailed for any of them.
+    const nobody = k.addr("site-refused");
+    for (const [what, o] of [["an unlisted Origin", { origin: "https://evil.example" }], ["a look-alike of the listed Origin", { origin: `${OTHER}.evil.example` }], ["no Origin", { origin: null }]] as const) {
+      const r = await sent(post(nobody, o));
+      check(r.status === 403, `a post from ${what} -> ${r.status}, expected 403`);
+    }
+    const noToken = await sent(post(nobody, { token: false }));
+    check(noToken.status === 400 && !noToken.headers.get("location"), `a post from the listed origin with no Turnstile token -> ${noToken.status}, expected 400 with no redirect`);
+    await Bun.sleep(500);
+    check(subscriberCounts(h, nobody).subscribers === 0 && !(await mails(nobody)).length, "a refused post from another site wrote a row or mailed");
+
+    // Accepted: 303 to the fixed page, one ordinary confirmation mail, the row pending with source "site" and the other site as its page.
+    const joiner = k.addr("site-joiner");
+    const ok = await sent(post(joiner));
+    check(landsOnFixedPage(ok), `the snippet's post from ${OTHER} -> ${ok.status} ${ok.headers.get("location")}, expected 303 to /check-inbox`);
+    check((await h.waitMails(SUBJECT, joiner, 1, b, "/confirm")).length === 1, "a post from another site mailed no confirmation");
+    const [row] = k.consent(joiner);
+    check(row?.state === "pending" && row.source === "site" && row.page === OTHER, `the other site's post left ${JSON.stringify(row)}`);
+    const page = await fetch(b + "/check-inbox");
+    check(page.status === 200 && (await page.text()).includes("Check your inbox to confirm"), `/check-inbox -> ${page.status} without the answer`);
+
+    // Nothing moves the landing: next, redirect and return in the query and in the body; and the answer is the same for an address already pending.
+    const moved = "https://evil.example/landing";
+    const tries = await Promise.all([
+      sent(post(k.addr("site-q"), { query: `?next=${encodeURIComponent(moved)}&redirect=${encodeURIComponent(moved)}&return=${encodeURIComponent(moved)}` })),
+      sent(post(k.addr("site-b"), { extra: { next: moved, redirect: moved, return: moved } })),
+      sent(post(joiner)),
+    ]);
+    await Bun.sleep(750);
+    check((await mails(joiner)).length === 1, "the address already pending got a second confirmation mail inside ten minutes");
+    check(tries.every(landsOnFixedPage), `a next, redirect or return parameter, or an address already pending, changed the answer: ${tries.map((r) => `${r.status} ${r.headers.get("location")}`).join(", ")}`);
+    // The app's own origin may post the same plain form to the route too. Not in `responses`: Vite's dev server (server.cors) reflects a localhost Origin.
+    const own = await post(k.addr("site-own"), { origin: b });
+    check(landsOnFixedPage(own), `a plain form post from the app's own origin -> ${own.status} ${own.headers.get("location")}`);
+    check(responses.every((r) => /(^|,\s*)origin(\s*,|$)/i.test(r.headers.get("vary") ?? "")), `a subscribe response lacks Vary: Origin: ${responses.map((r) => `${r.status} ${r.headers.get("vary")}`).join(", ")}`);
+    const cors = responses.flatMap((r) => [...r.headers.keys()].filter((n) => n.toLowerCase().startsWith("access-control-")));
+    check(!cors.length, `a subscribe response to another site carried CORS headers: ${cors.join(", ")}`);
+    // A preflight from the listed origin is never allowed, so a script on that site can never read a response. In dev Vite answers every OPTIONS itself
+    // (Allow-Methods and Allow-Headers on any path; the app sends none, and Void has no CORS unless the app adds hono/cors), so the check is the header a
+    // browser needs to let the script through.
+    const preflight = await fetch(b + action, { method: "OPTIONS", headers: { origin: OTHER, "access-control-request-method": "POST", "access-control-request-headers": "content-type" } });
+    check(!preflight.headers.get("access-control-allow-origin") && !preflight.headers.get("access-control-allow-credentials"), `a preflight from ${OTHER} was allowed: ${preflight.headers.get("access-control-allow-origin")}`);
+    console.log(`gate: marketing: the AGENTS.md snippet (Turnstile script, widget, plain form) posted from a listed origin lands 303 on /check-inbox with one confirmation mail (source site); an unlisted, look-alike or missing Origin is 403 and no token is 400, nothing written or mailed; next, redirect and return change nothing; no response to another site carries an Access-Control header and its preflight is not allowed`);
+  } finally {
+    writeFileSync(listsFile, lists);
+  }
+  await h.restart(env, {});
 }

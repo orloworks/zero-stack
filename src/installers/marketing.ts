@@ -20,9 +20,36 @@ function listProblems(lists: readonly { name: string; label: string; description
   return out;
 }
 
-it("the mailing lists are unique and lowercase", async () => {
-  const { LISTS } = await import("../src/app/lists");
+// The other sites allowed to post the subscribe form: each exactly what a browser sends as Origin (scheme and host, no path), so the route compares like with like.
+function originProblems(origins: readonly string[]): string[] {
+  const out = duplicates(origins).map((o) => \`the origin "\${o}" is listed twice\`);
+  for (const o of origins) {
+    let url: URL | null = null;
+    try {
+      url = new URL(o);
+    } catch {
+      // not a URL: reported below
+    }
+    if (!url || !/^https?:$/.test(url.protocol) || url.origin !== o) out.push(\`"\${o}" is not an origin: scheme and host only, such as https://www.acme.com\`);
+  }
+  return out;
+}
+
+it("the mailing lists are unique and lowercase, and the other form origins are origins", async () => {
+  const { LISTS, FORM_ORIGINS } = await import("../src/app/lists");
   expect(listProblems(LISTS)).toEqual([]);
+  expect(originProblems(FORM_ORIGINS)).toEqual([]);
+});
+
+it("the form origins check fails with the reason", () => {
+  expect(originProblems(["https://www.acme.com", "http://localhost:4321", "https://www.acme.com", "https://www.acme.com/", "https://acme.com/join", "www.acme.com", "ftp://acme.com", "https://Acme.com"])).toEqual([
+    'the origin "https://www.acme.com" is listed twice',
+    '"https://www.acme.com/" is not an origin: scheme and host only, such as https://www.acme.com',
+    '"https://acme.com/join" is not an origin: scheme and host only, such as https://www.acme.com',
+    '"www.acme.com" is not an origin: scheme and host only, such as https://www.acme.com',
+    '"ftp://acme.com" is not an origin: scheme and host only, such as https://www.acme.com',
+    '"https://Acme.com" is not an origin: scheme and host only, such as https://www.acme.com',
+  ]);
 });
 
 it("the lists check fails with the reason", () => {
