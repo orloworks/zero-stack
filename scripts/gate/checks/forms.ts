@@ -84,6 +84,20 @@ export async function formsChecks(ctx: Ctx, { port }: { port: number }): Promise
   await refused(signIn, { email: member, password: GATE_PW, ...captcha }, undefined, "page");
   const inn = await post(signIn, { email: member, password: GATE_PW, ...captcha });
   check(inn.res.status === 303 && inn.res.headers.get("location") === "/" && (await sessionUser(inn.cookie)) === member, `sign-in -> ${inn.res.status} ${inn.res.headers.get("location")}, or no session`);
+  // #139: SignInForm on another page (the gate's fixture, next="/somewhere"): a refusal re-renders that page, a sign-in goes to a same-origin next, anything else to /.
+  const elsewhere = await formOf("/gate-sign-in", "signIn", ["email", "password", "next"]);
+  check(elsewhere === "/gate-sign-in?signIn" && (await html("/gate-sign-in")).includes('name="next" value="/somewhere"'), `/gate-sign-in's form posts to ${elsewhere} or lacks its next field`);
+  const there = await post(elsewhere, { email: member, password: "not-the-password", next: "/somewhere", ...captcha }, { echo: "next" });
+  check(there.res.status === 200 && there.text.includes("Gate sign-in page") && there.text.includes('role="alert"') && !there.cookie, `a wrong password on /gate-sign-in -> ${there.res.status}, not that page with the error, or a cookie`);
+  if (config.turnstile) {
+    const r = await post(elsewhere, { email: member, password: GATE_PW, next: "/somewhere", "cf-turnstile-response": "" }, { echo: "next" });
+    check(r.res.status === 200 && r.text.includes("Missing CAPTCHA response") && !r.cookie, "a sign-in on /gate-sign-in with no Turnstile token was not refused on the page");
+  }
+  for (const [next, want] of [["/somewhere", "/somewhere"], ["https://evil.example", "/"], ["//evil.example", "/"], ["/\\evil.example", "/"], ["/a/..//evil.example", "/"]]) {
+    const r = await post(elsewhere, { email: member, password: GATE_PW, next, ...captcha }, { echo: "next" });
+    check(r.res.status === 303 && r.res.headers.get("location") === want && (await sessionUser(r.cookie)) === member, `a sign-in on /gate-sign-in with next=${next} -> ${r.res.status} ${r.res.headers.get("location")}, expected ${want} signed in`);
+  }
+  console.log("gate: forms: SignInForm on another page posts to that page's signIn; a refusal re-renders it, a sign-in goes to next=/somewhere; next=https://evil.example, //evil.example, /\\evil.example and /a/..//evil.example go to /");
   let cookie = inn.cookie;
   let password = GATE_PW;
   console.log(`gate: forms: sign-up and sign-in post to their actions with JavaScript off (${config.inviteOnly ? "an invited sign-up shows the inbox notice" : "success is a 303 to / with the session cookie"}); a wrong password shows the error; no field in any URL; cross-origin 403`);

@@ -404,8 +404,12 @@ test("svelte sign-in/up keep the D28 contract and carry one anchor per later add
   await run();
   const read = (f: string) => readFileSync(join(dir, "pages", f), "utf8");
   const count = (s: string, m: string) => s.split(`<!-- zero-stack:${m} -->`).length - 1;
-  const [inn, up] = [read("sign-in.svelte"), read("sign-up.svelte")];
-  for (const m of ["sign-in-notice", "sign-in-forgot-link", "turnstile"]) expect(count(inn, m)).toBe(1);
+  // #139: /sign-in renders src/lib/SignInForm.svelte; the form, its anchors and its script live there, the reset notice stays on the page.
+  const [page, inn, up] = [read("sign-in.svelte"), readFileSync(join(dir, "src/lib/SignInForm.svelte"), "utf8"), read("sign-up.svelte")];
+  expect(count(page, "sign-in-notice")).toBe(1);
+  for (const m of ["sign-in-forgot-link", "turnstile"]) expect([m, count(page, m), count(inn, m)]).toEqual([m, 0, 1]);
+  expect(page).toContain('<SignInForm action="/sign-in?signIn" {error} />');
+  expect(page.indexOf("sign-in-notice")).toBeLessThan(page.indexOf("<SignInForm"));
   expect(count(up, "turnstile")).toBe(1);
   expect(inn.indexOf("sign-in-forgot-link")).toBeGreaterThan(inn.indexOf('id="password"'));
   expect(inn.indexOf("zero-stack:turnstile")).toBeLessThan(inn.indexOf('type="submit"'));
@@ -419,14 +423,18 @@ test("svelte sign-in/up keep the D28 contract and carry one anchor per later add
     expect(s).not.toContain("placeholder");
   }
   // #144: each form is a POST to the page's own action, and the action redirects to / on success (a full load follows a script submit).
-  expect(inn).toContain('<form method="post" action="/sign-in?signIn"');
+  expect(inn).toContain('<form method="post" action={action} onsubmit={submit}>');
+  expect(inn).toContain('{#if next}<input type="hidden" name="next" value={next} />{/if}');
   expect(up).toContain('<form method="post" action="/sign-up?signUp"');
-  for (const [f, path] of [["sign-in.server.ts", "/sign-in/email"], ["sign-up.server.ts", "/sign-up/email"]] as const) {
-    expect(read(f)).toContain(`authCall(c, "${path}"`);
-    expect(read(f)).toContain('c.redirect("/", 303)');
-  }
+  expect(read("sign-up.server.ts")).toContain('authCall(c, "/sign-up/email"');
+  expect(read("sign-up.server.ts")).toContain('c.redirect("/", 303)');
+  // sign-in's action is signInAction, shared by every page that renders the form; it redirects to safeNext(next), / by default.
+  expect(read("sign-in.server.ts")).toContain("export const actions = { signIn: signInAction() };");
+  const form = readFileSync(join(dir, "src/lib/auth-form.ts"), "utf8");
+  for (const t of ['authCall(c, "/sign-in/email"', "c.redirect(safeNext(f.next) as Href, 303)"]) expect(form).toContain(t);
+  for (const t of ["## Sign-in on another page", '<SignInForm action="/this-page?signIn" {error} next="/where-to-go" />', "signIn: signInAction()", "signInOutcome.get(c)"]) expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain(t);
   expect(up).toContain('minlength="8"');
-  expect(inn).toContain('href="/sign-up"');
+  expect(page).toContain('href="/sign-up"');
   expect(up).toContain('href="/sign-in"');
 });
 
@@ -455,8 +463,9 @@ test("svelte --email adds forgot/reset pages, sign-in edits, send() in auth.ts, 
   for (const t of ["history.replaceState", 'content="no-referrer"', 'name="token"', "This reset link has expired or was already used.", "Request a new link", "Choose a new password"]) expect(reset).toContain(t);
   for (const t of ["INVALID_TOKEN", 'c.redirect("/sign-in?reset=1", 303)', 'authCall(c, "/reset-password"']) expect(read("pages/reset-password.server.ts")).toContain(t);
   expect(read("pages/sign-in.server.ts")).toContain('reset: c.req.query("reset") === "1"');
-  const inn = read("pages/sign-in.svelte");
-  for (const t of ["Forgot password?", "Password updated. Sign in with your new password."]) expect(inn).toContain(t);
+  const inn = read("pages/sign-in.svelte") + read("src/lib/SignInForm.svelte");
+  expect(read("pages/sign-in.svelte")).toContain("Password updated. Sign in with your new password.");
+  expect(read("src/lib/SignInForm.svelte")).toContain('<Link href="/forgot-password">Forgot password?</Link>');
   expect(inn).not.toMatch(/zero-stack:sign-in-(notice|forgot-link)/);
   expect(inn).toContain("<!-- zero-stack:turnstile -->");
   const auth = read("auth.ts");
@@ -487,12 +496,12 @@ test("svelte --turnstile wires captcha in auth.ts, the helper, the guard, widget
   expect(read("env.ts")).toContain('VITE_TURNSTILE_SITE_KEY: string().default("1x00000000000000000000AA")');
   expect(read(".env")).toContain("TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA");
   for (const f of ["src/lib/turnstile.ts", "src/turnstile-guard.ts", "tests/turnstile.test.ts", "tests/turnstile-guard.test.ts"]) expect(existsSync(join(dir, f))).toBe(true);
-  for (const page of ["sign-in", "sign-up", "forgot-password"]) {
-    const p = read(`pages/${page}.svelte`);
+  for (const [file, server] of [["src/lib/SignInForm.svelte", "src/lib/auth-form.ts"], ...["sign-up", "forgot-password"].map((p) => [`pages/${p}.svelte`, `pages/${p}.server.ts`])] as const) {
+    const p = read(file);
     expect(p).not.toContain("zero-stack:turnstile");
     for (const t of ["mountTurnstile", '"cf-turnstile-response": ""', 'form.data["cf-turnstile-response"] = turnstile?.token() ?? "";', "turnstile?.reset()", "t.dispose()", "Completing a quick check…", "Couldn't load the verification check. Reload the page to try again.", "disabled={form.pending || !token}"]) expect(p).toContain(t);
     expect(p.indexOf("bind:this={turnstileEl}")).toBeLessThan(p.indexOf('type="submit"'));
-    expect(read(`pages/${page}.server.ts`)).toContain(', f["cf-turnstile-response"])'); // the widget's field reaches the captcha plugin as x-captcha-response
+    expect(read(server)).toContain(', f["cf-turnstile-response"])'); // the widget's field reaches the captcha plugin as x-captcha-response
   }
   expect(read("AGENTS.md")).toContain("void secret put TURNSTILE_SECRET_KEY");
 });
@@ -531,10 +540,10 @@ test("svelte --invite-only gates user creation in auth.ts, ships the matcher and
     "signupAllowed(env.SIGNUP_ALLOWLIST, user.email)) throw", 'code: "INVALID_TOKEN"', 'returned.body?.code === "INVALID_EMAIL_OR_PASSWORD"', 'operator: "starts_with", value: "reset-password:"'])
     expect(auth).toContain(t);
   for (const t of ["emailVerification", "sendVerificationEmail", "autoSignInAfterVerification", "sendOnSignIn", "deleteUser", "Verify your email", "latest-signup-wins"]) expect(auth).not.toContain(t);
-  const signIn = read("pages/sign-in.server.ts");
+  const signIn = read("src/lib/auth-form.ts");
   expect(signIn).toContain("Wrong email or password, or the email isn't verified yet. If you just signed up, check your inbox for the link.");
   expect(signIn.match(/"EMAIL_NOT_VERIFIED"|"INVALID_EMAIL_OR_PASSWORD"/g)).toHaveLength(2);
-  expect(readFileSync(join(off.dir, "pages/sign-in.server.ts"), "utf8")).not.toContain("check your inbox");
+  expect(readFileSync(join(off.dir, "src/lib/auth-form.ts"), "utf8")).not.toContain("check your inbox");
   expect(readFileSync(join(off.dir, "auth.ts"), "utf8")).not.toMatch(/invite-only|Set your password|randomUUID/);
   const page = read("pages/sign-up.svelte");
   expect(page).toContain("Check your inbox to finish signing up.");
@@ -591,9 +600,10 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
       }
       for (const [, target] of src.matchAll(/\bformaction=(\S+)/g)) own(`formaction=${target}`, target!);
     }
-    // sign-in, sign-up, change password, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again; features, settings; on user detail
+    // sign-up, change password, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again; features, settings; on user detail
     // unban, send link, revoke a session, revoke all, override, ban, delete; with invites, add and a row's revoke (its Send invite is a formaction)
-    expect(forms).toBe(flags.inviteOnly ? 21 : 19);
+    // sign-in's form is src/lib/SignInForm.svelte, posting to the action /sign-in passes it (checked in the D28 test)
+    expect(forms).toBe(flags.inviteOnly ? 20 : 18);
   }
   for (const fw of ["react", "vue", "solid"]) // frozen at v0.1: method="post" only, as a security fix
     for (const f of readdirSync(join(import.meta.dir, "../../template/auth", fw, "pages")))
@@ -616,7 +626,7 @@ test("svelte pages link with <Link>, reload only for a session change or Stripe,
       if (f.endsWith("layout.svelte") || f === "index.svelte") continue; // index.svelte is create-void's own page
       expect([f, readFileSync(join(dir, "pages", f.replace(/\.svelte$/, ".server.ts")), "utf8").includes("export const head = defineHead(")]).toEqual([f, true]);
     }
-    expect(reloads.sort()).toEqual(["billing.svelte", "settings.svelte", "sign-in.svelte", "sign-up.svelte"]);
+    expect(reloads.sort()).toEqual(["billing.svelte", "settings.svelte", "sign-up.svelte"]); // and src/lib/SignInForm.svelte, which /sign-in renders
     expect(readFileSync(join(dir, "void.config.ts"), "utf8")).toContain(`"head": { "titleTemplate": "%s | ${cfg.name}" },`);
   }
 });

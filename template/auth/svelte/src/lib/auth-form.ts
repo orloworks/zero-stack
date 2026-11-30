@@ -1,5 +1,7 @@
-import type { CloudContext } from "void";
+import { type CloudContext, defineHandler } from "void";
 import { getAuth } from "void/auth";
+import type { Href } from "void/routes";
+import { fields } from "./fields";
 
 // What a page's action tells its loader. Void runs the loader again on the same request after the action, so the page shows the outcome with or without JavaScript.
 export function pageOutcome<T>() {
@@ -33,3 +35,32 @@ export async function authCall(c: CloudContext, path: string, body: AuthBody, ca
   if (res.ok) return { ok: true, token: "token" in answer ? text(answer.token) || null : null };
   return { ok: false, code: "code" in answer ? text(answer.code) : "", message: "message" in answer ? text(answer.message) : "" };
 }
+
+// Where a sign-in goes next: `next` when it is a path on this site, otherwise /. The prefix test refuses other origins (//host, /\host) before parsing, the
+// parse catches what a browser would read as another host after it drops tabs and line breaks (/<tab>/host), and the output is checked again because the
+// parser folds dot segments (/.//host, /a/..//host, /%2e//host) into a protocol-relative //host. Only the parsed path, query and hash go out.
+export function safeNext(next: string | undefined): string {
+  if (!next?.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return "/";
+  const base = "http://same-origin.invalid";
+  try {
+    const url = new URL(next, base);
+    const out = url.pathname + url.search + url.hash;
+    return url.origin === base && !out.startsWith("//") && !out.startsWith("/\\") ? out : "/";
+  } catch {
+    return "/";
+  }
+}
+
+// What a sign-in refusal tells the page's loader: `{ error: signInOutcome.get(c) }`.
+export const signInOutcome = pageOutcome<AuthError>();
+
+// The signIn page action, on /sign-in or any page that renders SignInForm (`export const actions = { signIn: signInAction() }`). A refusal re-renders the page it
+// was posted to with its error. Success sends the browser to the posted `next` (see safeNext); SignInForm reloads it after a script submit, so the new session applies everywhere.
+export const signInAction = () =>
+  defineHandler(async (c) => {
+    const f = await fields(c);
+    const res = await authCall(c, "/sign-in/email", { email: f.email ?? "", password: f.password ?? "" });
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- next is any path on this site, known only at run time; Href lists only the routes the build knows
+    if (res.ok) return c.redirect(safeNext(f.next) as Href, 303);
+    signInOutcome.set(c, { code: res.code, message: res.message });
+  });
