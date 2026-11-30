@@ -243,7 +243,7 @@ put_secret() {
   local v
   read -rs -p "  Value for $1 (hidden): " v || true
   printf '\\n'
-  if [[ -z "$v" || "$v" == *[\\'\\"\\\\$#]* ]]; then warn "empty, or has a quote, backslash, \\$ or #: skipped"; return; fi
+  if [[ -z "$v" || "$v" == *[\\'\\"\\\\\\$#]* ]]; then warn "empty, or has a quote, backslash, \\$ or #: skipped"; return; fi
 __INFISICAL__  printf '%s' "$v" | void secret put "$1" >/dev/null 2>&1 || { warn "void secret put $1 failed (is the app connected? see the Cloudflare connect step)"; return; }
   say "stored $1 (\${#v} characters)"
 }

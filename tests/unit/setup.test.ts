@@ -199,6 +199,21 @@ test("a value with a quote is refused and the run exits non-zero", () => {
   expect(r.calls).not.toContain("secret put");
 });
 
+// #199: the refusal pattern expanded `$#` (the argument count), so any value holding the digit 1 was refused. Runs the generated put_secret
+// against the stubbed `void`.
+test("put_secret stores a value with a 1 and a 2, and still refuses a quote, double quote, backslash, $ or #", () => {
+  const ok = wizardRun(cfg({ admin: true }), "a1b2@x10.com\n", "");
+  expect(ok.code).toBe(0);
+  expect(ok.stdin).toBe("a1b2@x10.com");
+  expect(ok.calls).toContain("secret put ADMIN_EMAILS");
+  for (const bad of ["a'b@x.com", 'a"b@x.com', "a\\b@x.com", "a$b@x.com", "a#b@x.com"]) {
+    const r = wizardRun(cfg({ admin: true }), `${bad}\n`, "");
+    expect(r.calls, bad).not.toContain("secret put");
+    expect(r.out, bad).toContain("has a quote, backslash");
+    expect(r.code, bad).toBe(1);
+  }
+}, 30_000);
+
 test("bash -n accepts the wizard for every flag set that has one", () => {
   for (const o of COMBOS) {
     const w = composeWizard(cfg(o));
