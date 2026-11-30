@@ -9,7 +9,7 @@ const PAGE = "pages/sign-up.svelte";
 const SERVER = "pages/sign-up.server.ts";
 const PASSWORD_FIELD =
   '    <label for="password">Password</label>\n    <input id="password" bind:value={form.data.password} name="password" type="password" autocomplete="new-password" minlength="8" required aria-invalid={invalid || undefined} aria-describedby={message ? "password-hint form-error" : "password-hint"} />\n    <p id="password-hint">At least 8 characters</p>\n';
-const SIGN_IN = "pages/sign-in.server.ts";
+const SIGN_IN = "src/lib/auth-form.ts"; // signInAction
 // One message for "not verified yet" and "wrong password", so sign-in can't tell a probe who is on the list (an uninvited address has no user row, so it can only ever say wrong password).
 const SIGN_IN_MESSAGE = "Wrong email or password, or the email isn't verified yet. If you just signed up, check your inbox for the link.";
 const DEFINE = "define({ defaults: { emailAndPassword: { enabled: true } }, env: {} });";
@@ -32,8 +32,8 @@ export function installInviteOnly(dir: string): void {
   editFile(dir, SIGN_IN, (s) =>
     replaceAnchor(
       s,
-      "outcome.set(c, { code: res.code, message: res.message });",
-      `outcome.set(c, { code: res.code, message: res.code === "EMAIL_NOT_VERIFIED" || res.code === "INVALID_EMAIL_OR_PASSWORD" ? "${SIGN_IN_MESSAGE}" : res.message });`,
+      "signInOutcome.set(c, { code: res.code, message: res.message });",
+      `signInOutcome.set(c, { code: res.code, message: res.code === "EMAIL_NOT_VERIFIED" || res.code === "INVALID_EMAIL_OR_PASSWORD" ? "${SIGN_IN_MESSAGE}" : res.message });`,
       SIGN_IN,
     ),
   );

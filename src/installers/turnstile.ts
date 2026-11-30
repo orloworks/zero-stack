@@ -14,21 +14,22 @@ const FIELD = 'f["cf-turnstile-response"]';
 
 // --turnstile on svelte: the helper, the startup guard and their tests (env.ts comes from the composer), plus the widget at each page's marker.
 // Each page's action passes the widget's field to authCall, which sends it to the captcha plugin as x-captcha-response.
-// Runs after installEmail, which also edits sign-in's page and loader (all anchors stay unique).
+// Runs after installEmail, which also edits the sign-in form and loader (all anchors stay unique).
 export function installTurnstile(dir: string, config: Config): void {
   cpSync(here, dir, { recursive: true, force: false, errorOnExist: true }); // never overwrite a file the app already has
-  // [page, the useForm defaults, the action's authCall body]
-  const pages: [string, string, string][] = [
-    ["sign-in", '{ email: "", password: "" }', '{ email: f.email ?? "", password: f.password ?? "" }'],
-    ["sign-up", '{ name: "", email: "", password: "" }', '{ name: f.name ?? "", email: f.email ?? "", password: f.password ?? "" }'],
-    ...(config.email ? [["forgot-password", '{ email: "" }', '{ email: f.email ?? "", redirectTo: "/reset-password" }'] as [string, string, string]] : []),
+  // [the form's file, its action's file, the useForm defaults, the action's authCall body, the import line to add the helper's after, the helper's path]
+  const page = (name: string): [string, string] => [`pages/${name}.svelte`, `pages/${name}.server.ts`];
+  const forms: [string, string, string, string, string, string][] = [
+    ["src/lib/SignInForm.svelte", "src/lib/auth-form.ts", '{ email: "", password: "", next }', '{ email: f.email ?? "", password: f.password ?? "" }', '  import type { AuthError } from "./auth-form";\n', "./turnstile"],
+    [...page("sign-up"), '{ name: "", email: "", password: "" }', '{ name: f.name ?? "", email: f.email ?? "", password: f.password ?? "" }', IMPORT, "../src/lib/turnstile"],
+    ...(config.email ? [[...page("forgot-password"), '{ email: "" }', '{ email: f.email ?? "", redirectTo: "/reset-password" }', IMPORT, "../src/lib/turnstile"] as [string, string, string, string, string, string]] : []),
   ];
-  for (const [name, defaults, body] of pages) {
-    const server = `pages/${name}.server.ts`, page = `pages/${name}.svelte`;
+  for (const [form, server, defaults, body, imp, helper] of forms) {
     editFile(dir, server, (s) => replaceAnchor(s, `${body})`, `${body}, ${FIELD})`, server));
-    editFile(dir, page, (s) => {
-      s = replaceAnchor(s, IMPORT, `${IMPORT}  import { mountTurnstile, type Turnstile } from "../src/lib/turnstile";\n`, page);
-      s = replaceAnchor(s, `${defaults}, { throwOnError: false })`, `${defaults.slice(0, -2)}, "cf-turnstile-response": "" }, { throwOnError: false })`, page);
+    editFile(dir, form, (s) => {
+      const indent = /^( *)<!-- zero-stack:turnstile -->$/m.exec(s)?.[1] ?? "";
+      s = replaceAnchor(s, imp, `${imp}  import { mountTurnstile, type Turnstile } from "${helper}";\n`, form);
+      s = replaceAnchor(s, `${defaults}, { throwOnError: false })`, `${defaults.slice(0, -2)}, "cf-turnstile-response": "" }, { throwOnError: false })`, form);
       s = replaceAnchor(s, STATE, `${STATE}  let token = $state<string | null>(null);
   let checkFailed = $state(false);
   let turnstileEl: HTMLElement | undefined = $state();
@@ -38,7 +39,7 @@ export function installTurnstile(dir: string, config: Config): void {
     const t = (turnstile = mountTurnstile(turnstileEl, { onToken: (v) => (token = v), onError: () => (checkFailed = true) }));
     return () => t.dispose();
   });
-`, page);
+`, form);
       s = replaceAnchor(s, SUBMIT, `    failed = false;
     form.data["cf-turnstile-response"] = turnstile?.token() ?? "";
     try {
@@ -47,11 +48,11 @@ export function installTurnstile(dir: string, config: Config): void {
       failed = true;
     }
     turnstile?.reset(); // a token is good for one check
-`, page);
-      s = replaceAnchor(s, "disabled={form.pending}", "disabled={form.pending || !token}", page);
+`, form);
+      s = replaceAnchor(s, "disabled={form.pending}", "disabled={form.pending || !token}", form);
       return replaceAnchor(s, MARK, `<div bind:this={turnstileEl}></div>
-    {#if checkFailed}<p role="alert">Couldn't load the verification check. Reload the page to try again.</p>{:else if !token}<p role="status">Completing a quick check…</p>{/if}
-`, page);
+${indent}{#if checkFailed}<p role="alert">Couldn't load the verification check. Reload the page to try again.</p>{:else if !token}<p role="status">Completing a quick check…</p>{/if}
+`, form);
     });
   }
 }

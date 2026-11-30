@@ -46,6 +46,28 @@ export const GET = defineHandler((c) => {
   return c.json({ id: user.id, emailVerified: user.emailVerified });
 });
 `);
+  // #139: sign-in on a page of the app's own, as AGENTS.md says to add it. The forms checks post to it with JavaScript off.
+  writeFileSync(join(app, "pages/gate-sign-in.server.ts"), `import { defineHandler, defineHead, type InferProps } from "void";
+import { signInAction, signInOutcome } from "../src/lib/auth-form";
+
+export type Props = InferProps<typeof loader>;
+
+export const loader = defineHandler((c) => ({ error: signInOutcome.get(c) }));
+
+export const actions = { signIn: signInAction() };
+
+export const head = defineHead(() => ({ title: "Gate sign-in" }));
+`);
+  writeFileSync(join(app, "pages/gate-sign-in.svelte"), `<script lang="ts">
+  import SignInForm from "../src/lib/SignInForm.svelte";
+  import type { Props } from "./gate-sign-in.server";
+
+  let { error }: Props = $props();
+</script>
+
+<h1>Gate sign-in page</h1>
+<SignInForm action="/gate-sign-in?signIn" {error} next="/somewhere" />
+`);
 }
 
 export async function authChecks(ctx: Ctx, { port }: { port: number }): Promise<InviteUsers> {
