@@ -20,7 +20,7 @@ export const MATRIX: { name: string; args: string[] }[] = [
   { name: "svelte-upgrade-baseline", args: ["--framework", "svelte", "--admin", "--baseline"] }, // gate-only flag: upgrade from the pinned baseline (#102)
   { name: "svelte-marketing", args: ["--framework", "svelte", "--marketing", "--account-deletion"] }, // joining, confirming, leaving and deleting (#113)
   { name: "svelte-upgrade-marketing", args: ["--framework", "svelte", "--marketing", "--stats", "--upgrade"] }, // the honesty scenario edits the lists file too (#113); a --stats app upgrades with no conflict (#189)
-  { name: "svelte-stats", args: ["--framework", "svelte", "--stats", "--marketing"] }, // the admin Overview and the stats module (#189), with the marketing section (#192)
+  { name: "svelte-stats", args: ["--framework", "svelte", "--stats", "--marketing", "--payments"] }, // the admin Overview and the stats module (#189), with the marketing (#192) and payments (#191) sections
   { name: "svelte-payments", args: ["--framework", "svelte", "--auth", "--payments", "--account-deletion"] }, // deletion without --admin (#84)
   { name: "svelte-payments-admin", args: ["--framework", "svelte", "--auth", "--payments", "--admin"] }, // admin removal without self-service deletion (#84)
   { name: "svelte-guided", args: ["--framework", "svelte", "--guided"] }, // gate-only flag: guided init in a pseudo-terminal, "Set up now?" answered no (#174)

@@ -25,6 +25,21 @@ export async function subscriptionsFor(userId: string) {
   return db.select().from(subscriptionTable).where(eq(subscriptionTable.referenceId, userId));
 }
 
+// For the stats (src/stats-payments.ts): per plan and status, the rows, their seats (unset is 1) and how many were canceled since `since`. Counts only.
+export async function subscriptionTotals(since: Date) {
+  const { db, count, gte, sql, subscriptionTable: s } = await store();
+  return db
+    .select({
+      plan: s.plan,
+      status: s.status,
+      rows: count(),
+      seats: sql<number>`coalesce(sum(coalesce(${s.seats}, 1)), 0)`.mapWith(Number),
+      canceled: sql<number>`count(case when ${gte(s.canceledAt, since)} then 1 end)`.mapWith(Number),
+    })
+    .from(s)
+    .groupBy(s.plan, s.status);
+}
+
 // The user's current plan name (lowercase) or null. Reads the app's copy, never Stripe. The billing guard blocks a second Checkout, so a second
 // live row can only come from a subscription made in the Stripe dashboard for the same customer; then the first row wins, here and in billingView.
 // shortcut: no ordering between two live rows, upgrade when an app sells two plans and makes subscriptions in the dashboard.
@@ -251,6 +266,8 @@ export const syncStripeEvent = (client: LiveSource) => async (event: Stripe.Even
     status: live.status,
     cancelAtPeriodEnd: live.cancel_at_period_end,
     cancelAt: live.cancel_at ? new Date(live.cancel_at * 1000) : null,
+    // The plugin writes canceledAt from each event's snapshot; a retried older one could leave it stale, and the stats count cancellations by it.
+    canceledAt: live.canceled_at ? new Date(live.canceled_at * 1000) : null,
     ...(item && { periodStart: new Date(item.current_period_start * 1000), periodEnd: new Date(item.current_period_end * 1000) }),
   };
   const same =
@@ -258,6 +275,7 @@ export const syncStripeEvent = (client: LiveSource) => async (event: Stripe.Even
     row.status === state.status &&
     !!row.cancelAtPeriodEnd === state.cancelAtPeriodEnd &&
     time(row.cancelAt) === time(state.cancelAt) &&
+    time(row.canceledAt) === time(state.canceledAt) &&
     (!item || time(row.periodEnd) === time(state.periodEnd));
   if (same) return;
   await db.update(subscriptionTable).set(state).where(and(mine, eq(subscriptionTable.id, row.id)));

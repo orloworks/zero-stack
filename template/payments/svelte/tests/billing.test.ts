@@ -228,6 +228,17 @@ it("syncStripeEvent: updated and deleted write Stripe's live state, so a retried
   expect(retrieved).toHaveLength(2);
 });
 
+it("syncStripeEvent: canceledAt follows the live subscription, so a retried older event can't leave it stale (the stats count cancellations by it)", async () => {
+  const canceledAt = () => (sqlite as unknown as { prepare: (s: string) => { get: () => { canceledAt: number | null } } }).prepare("select canceledAt from subscription where id = 's1'").get().canceledAt;
+  setRows(`('s1', 'pro', 'u1', 'cus_1', 'sub_1', 'canceled')`); // the plugin wrote an old snapshot's canceledAt (none)
+  Object.assign(live, { status: "canceled", canceled_at: 1_791_000_000 });
+  await sync(event("customer.subscription.updated"));
+  expect(canceledAt()).toBe(1_791_000_000_000);
+  Object.assign(live, { status: "active", canceled_at: null }); // restored in Stripe
+  await sync(event("customer.subscription.updated"));
+  expect(canceledAt()).toBeNull();
+});
+
 it("syncStripeEvent: the plan comes from the live price, so a stale update can't bring the old plan back; an undeclared live price keeps the plan but still syncs the rest", async () => {
   setRows(`('s1', 'pro', 'u1', 'cus_1', 'sub_1', 'active')`);
   Object.assign(live, { status: "active", cancel_at_period_end: false });
