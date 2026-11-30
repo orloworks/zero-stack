@@ -44,6 +44,7 @@
     <label for="password">Password</label>
     <input id="password" bind:value={form.data.password} name="password" type="password" autocomplete="new-password" minlength="8" required aria-invalid={invalid || undefined} aria-describedby={message ? "password-hint form-error" : "password-hint"} />
     <p id="password-hint">At least 8 characters</p>
+    <!-- zero-stack:sign-up-consent -->
     <!-- zero-stack:turnstile -->
     <button type="submit" disabled={form.pending}>{form.pending ? "Creating account…" : "Sign up"}</button>
     {#if message}<p id="form-error" role="alert" tabindex="-1" bind:this={alertEl}>{message}</p>{/if}

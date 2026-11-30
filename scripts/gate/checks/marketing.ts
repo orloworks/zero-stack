@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { GateHarness } from "../harness";
 import { type Ctx, GATE_PW } from "../shared";
+import { accountConsentChecks } from "./account-consent";
 
 const SUBJECT = "Confirm your subscription";
 const CHECK_INBOX = "Check your inbox to confirm";
@@ -315,6 +316,7 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
     console.log("gate: marketing: the CSV holds only confirmed addresses, one row per list; deleting a user clears their email from the subscriber audit entries");
 
     await otherSiteChecks(ctx, original, { check, addr, consent });
+    await accountConsentChecks(ctx, original); // #117: sign-up and the Account page, on a fresh dev inbox
   } finally {
     writeFileSync(envFile, original);
   }

@@ -34,7 +34,8 @@ vi.mock("void/db", async () => {
 vi.mock("void", () => ({ defineHandler: (h: unknown) => h, defineScheduled: (h: unknown) => h })); // the route and cron files only wrap their handlers
 vi.mock("@schema", async () => await import("../db/schema/marketing"));
 
-const { CEILING_PER_HOUR, LISTS, CONFIRM_TTL_MS, confirm, purgeUnconfirmed, PURGE_BATCH, readConfirmation, removeSubscriber, requestAgain, requestJoin, RESEND_MS, unsubscribe } = await import("../src/consent");
+const { CEILING_PER_HOUR, LISTS, CONFIRM_TTL_MS, confirm, emailPreferences, joinAtSignUp, purgeUnconfirmed, PURGE_BATCH, readConfirmation, removeSubscriber, requestAgain, requestJoin, RESEND_MS, saveEmailPreferences, unsubscribe } = await import("../src/consent");
+const { SIGN_UP_CONSENT } = await import("../src/lib/consent-core");
 const { default: purgeJob } = await import("../crons/purge-pending");
 const { POST: unsubscribeRoute } = (await import("../routes/api/lists/unsubscribe")) as unknown as { POST: (c: never) => Promise<Response> };
 const { Hono } = await import("hono");
@@ -388,4 +389,47 @@ it("a subscriber deleted after the ceiling claim frees the ceiling slot and answ
   expect(mail.send).not.toHaveBeenCalled();
   expect(rows("select sent from mail_ceiling")).toEqual([{ sent: 0 }]);
   expect(rows("select * from consent")).toHaveLength(0);
+});
+
+// #117: the account's two ways in. Sign-up asks for the ordinary confirmation mail; the Account page is a verified user's own choice, at once and with no mail.
+it("a ticked sign-up asks for the first list with the ordinary confirmation mail, keeps the checkbox's words, and a failed mail does not throw", async () => {
+  await joinAtSignUp("Ann@Example.com", "http://app.test");
+  expect(mail.send).toHaveBeenCalledTimes(1);
+  expect(String(mail.send.mock.calls[0]![3])).toContain(DECL.label);
+  expect(consentOf(ANN)).toMatchObject({ list: LIST, state: "pending", source: "sign-up", page: "/sign-up", wording: SIGN_UP_CONSENT, confirmed_at: null });
+  mail.send.mockImplementation(async () => {
+    throw new Error("mail down");
+  });
+  const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    await expect(joinAtSignUp("bob@example.com", "http://app.test")).resolves.toBeUndefined();
+  } finally {
+    quiet.mockRestore();
+  }
+  expect(rows("select * from subscriber where email = 'bob@example.com'")).toEqual([]);
+});
+
+it("Account page: a verified user ticks (confirmed at once, no mail) and unticks (unsubscribed at once); a form subscriber with the same address is one subscriber", async () => {
+  const ann = { email: ANN, emailVerified: true };
+  expect(await emailPreferences(ann)).toEqual(LISTS.map((l) => ({ ...l, subscribed: false })));
+  await saveEmailPreferences(ann, () => false); // nothing ticked, nothing there: no row
+  expect(rows("select * from subscriber")).toEqual([]);
+  await requestJoin(ANN, LIST, ASK); // joined by the form first: pending
+  mail.send.mockClear();
+  await saveEmailPreferences(ann, (l) => l === LIST);
+  expect(mail.send).not.toHaveBeenCalled();
+  expect(rows("select * from subscriber")).toHaveLength(1);
+  expect(consentOf(ANN)).toMatchObject({ state: "confirmed", source: "account", page: "/settings", confirm_token: null });
+  expect((await emailPreferences(ann))!.find((p) => p.name === LIST)!.subscribed).toBe(true);
+  await saveEmailPreferences(ann, () => false);
+  expect(consentOf(ANN)).toMatchObject({ state: "unsubscribed", withdrawn_how: "account" });
+  expect(rows("select * from consent where list <> ?", LIST)).toEqual([]); // an untick never makes a row for another list
+});
+
+it("Account page: signed out is 401, an unverified user is 403 and sees no preferences; nothing is written", async () => {
+  await expect(saveEmailPreferences(null, () => true)).rejects.toMatchObject({ status: 401 });
+  await expect(saveEmailPreferences({ email: ANN, emailVerified: false }, () => true)).rejects.toMatchObject({ status: 403 });
+  expect(await emailPreferences({ email: ANN, emailVerified: false })).toBeNull();
+  expect(await emailPreferences(null)).toBeNull();
+  expect(rows("select * from subscriber")).toEqual([]);
 });

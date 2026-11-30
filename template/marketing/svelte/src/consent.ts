@@ -1,7 +1,8 @@
+import { HTTPException } from "hono/http-exception";
 import type { SQL } from "void/db";
 import { auditRow, PAGE_SIZE } from "./admin";
 import { LISTS } from "./app/lists";
-import { consentState, type ListDecl, mayReceive, nextConsent } from "./lib/consent-core";
+import { CONSENT_HEADER, consentState, type ListDecl, mayReceive, nextConsent, SIGN_UP_CONSENT } from "./lib/consent-core";
 import { csvOf } from "./lib/csv";
 import { send } from "./mail";
 
@@ -10,7 +11,7 @@ import { send } from "./mail";
 //
 // Invariant: every way of adding an address needs a confirmation from that inbox before any marketing mail goes to it. Marketing mail never goes through
 // the sender in src/mail.ts: that one is for transactional mail, and the confirmation below is the only mail it sends here.
-export { LISTS };
+export { CONSENT_HEADER, LISTS };
 
 export const CHECK_INBOX = "Check your inbox to confirm";
 export const CONFIRM_TTL_MS = 7 * 24 * 60 * 60 * 1000; // a confirmation link is good for seven days
@@ -39,7 +40,8 @@ export function normalizeEmail(raw: unknown): string | null {
 const tokenOf = (raw: unknown): string | null => (typeof raw === "string" && raw.length > 0 && raw.length <= 200 ? raw : null);
 const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
-type Ask = { origin: string; page: string; source?: "form" | "site" | "admin" }; // the app's own origin (for the link), the page (or other site) the person was asked on, and how (default the form)
+// The app's own origin (for the link), the page (or other site) the person was asked on, how (default the form), and the words they were shown (default the list's).
+type Ask = { origin: string; page: string; source?: "form" | "site" | "admin" | "sign-up"; wording?: string };
 type Store = Awaited<ReturnType<typeof store>>;
 type Audit = ReturnType<typeof auditRow>;
 // Why a request mailed or did not: the admin page says it; the public form never does.
@@ -107,7 +109,7 @@ async function request(email: string, list: ListDecl, ask: Ask, audit?: Audit): 
   const freeCeiling = () => db.update(mailCeiling).set({ sent: sql`${mailCeiling.sent} - 1` }).where(and(eq(mailCeiling.hour, hour), sql`${mailCeiling.sent} > 0`));
   // 3. The consent row.
   const token = randomToken();
-  const fresh = { state: "pending", source: ask.source ?? "form", page: ask.page, wording: wordingOf(list), requestedAt: now, confirmedAt: null, withdrawnAt: null, withdrawnHow: null, confirmToken: token };
+  const fresh = { state: "pending", source: ask.source ?? "form", page: ask.page, wording: ask.wording ?? wordingOf(list), requestedAt: now, confirmedAt: null, withdrawnAt: null, withdrawnHow: null, confirmToken: token };
   let claimed: { id: string }[];
   try {
     const write = row
@@ -274,6 +276,71 @@ export async function removeSubscriber(email: string): Promise<void> {
     db.delete(consent).where(inArray(consent.subscriberId, db.select({ id: subscriber.id }).from(subscriber).where(eq(subscriber.email, e)))),
     db.delete(subscriber).where(eq(subscriber.email, e)),
   ]);
+}
+
+// ---- the account: sign-up and the Account page (#117) -----------------------------------------------------------------------------
+// A signed-in user's address is the session's own, never one from the request; a subscriber who joined by the form with that address before the account
+// existed is the same one subscriber.
+
+type AccountUser = { email: string; emailVerified?: boolean | null } | null | undefined;
+export type EmailPreference = ListDecl & { subscribed: boolean };
+
+// Sign-up with the box ticked: the ordinary confirmation mail for the first declared list. auth.ts calls it from the user-create hook, so only a sign-up that made
+// a user row asks (a refused or repeat sign-up never gets here). Verifying the account or setting its password confirms nothing: only the Confirm press does.
+// A failure is logged, never thrown, so the account stands.
+export async function joinAtSignUp(rawEmail: string, origin: string): Promise<void> {
+  const email = normalizeEmail(rawEmail);
+  const list = lists[0];
+  if (!email || !list) return;
+  await request(email, list, { origin, page: "/sign-up", source: "sign-up", wording: SIGN_UP_CONSENT }).catch((error: unknown) =>
+    console.error("marketing: the sign-up confirmation mail failed", error instanceof Error ? error.message : "unknown error"),
+  );
+}
+
+const statesOf = async (email: string): Promise<Map<string, string>> => {
+  const { db, eq, subscriber, consent } = await store();
+  const rows = await db.select({ list: consent.list, state: consent.state }).from(consent).innerJoin(subscriber, eq(subscriber.id, consent.subscriberId)).where(eq(subscriber.email, email));
+  return new Map(rows.map((r) => [r.list, r.state]));
+};
+
+// The Account page's Email preferences: each declared list, ticked when the address is confirmed on it (pending is not yet). Null for an unverified user, who is
+// told to verify first.
+export async function emailPreferences(user: AccountUser): Promise<EmailPreference[] | null> {
+  const email = user?.emailVerified === true ? normalizeEmail(user.email) : null;
+  if (!email) return null;
+  const states = await statesOf(email);
+  return lists.map((l) => ({ ...l, subscribed: states.get(l.name) === "confirmed" }));
+}
+
+// Saving them: each declared list, ticked or not, takes effect at once in both directions and mails nothing (a verified user's own choice, source "account").
+// 401 signed out, 403 for an unverified user. A list whose state would not change is not written, so an untick never makes a row.
+export async function saveEmailPreferences(user: AccountUser, ticked: (list: string) => boolean): Promise<void> {
+  if (!user) throw new HTTPException(401, { message: "Unauthorized" });
+  const email = user.emailVerified === true ? normalizeEmail(user.email) : null;
+  if (!email) throw new HTTPException(403, { message: "Verify your email to manage email preferences." });
+  const states = await statesOf(email);
+  const changes = lists.flatMap((list) => {
+    const current = consentState(states.get(list.name));
+    const next = nextConsent(current, { kind: "own-choice", subscribe: ticked(list.name) }, { verifiedUser: true }).state;
+    return next && next !== current ? [{ list, next }] : [];
+  });
+  if (!changes.length) return;
+  const { db, eq, and, ne, subscriber, consent } = await store();
+  const now = new Date();
+  await db.insert(subscriber).values({ id: crypto.randomUUID(), email, unsubscribeToken: randomToken(), createdAt: now, lastMailAt: null }).onConflictDoNothing();
+  const sub = (await db.select({ id: subscriber.id }).from(subscriber).where(eq(subscriber.email, email)).limit(1))[0];
+  if (!sub) return; // removed meanwhile (the account is being deleted)
+  for (const { list, next } of changes) {
+    if (next === "confirmed") {
+      const row = { state: "confirmed", source: "account", page: "/settings", wording: wordingOf(list), requestedAt: now, confirmedAt: now, withdrawnAt: null, withdrawnHow: null, confirmToken: null };
+      await db.insert(consent).values({ subscriberId: sub.id, list: list.name, ...row }).onConflictDoUpdate({ target: [consent.subscriberId, consent.list], set: row });
+    } else {
+      await db
+        .update(consent)
+        .set({ state: "unsubscribed", withdrawnAt: now, withdrawnHow: "account", confirmToken: null })
+        .where(and(eq(consent.subscriberId, sub.id), eq(consent.list, list.name), ne(consent.state, "unsubscribed")));
+    }
+  }
 }
 
 // ---- the admin Subscribers page ---------------------------------------------------------------------------------------------------

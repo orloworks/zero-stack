@@ -79,6 +79,7 @@
         {#if outcome?.changed && !passwordMessage}<p role="status">Password updated. Other devices have been signed out.</p>{/if}
       </form>
     </section>
+    <!-- zero-stack:email-preferences -->
     <!-- zero-stack:account-deletion -->
   {:else}
     <h1 tabindex="-1">Account</h1>

@@ -207,6 +207,30 @@ test("with marketing, payments, storage, account deletion and admin: the subscri
   expect(g).toEqual([...g].sort((a, b) => a - b));
 });
 
+// #117: the sign-up consent hook is the after part of the one databaseHooks.user.create key, for every svelte flag combination with --marketing.
+test("--marketing composes the sign-up consent hook once, after the invite gate, in the one create key, for every svelte combination", () => {
+  // The databaseHooks parts in source order: user/session, create/delete under them, before/after under those.
+  const shape = (s: string) => {
+    const block = s.slice(s.indexOf("  databaseHooks: {"), s.indexOf("\n  },", s.indexOf("  databaseHooks: {")));
+    return [...block.matchAll(/^( {4}(?:user|session)| {6}(?:create|delete)| {8}(?:before|after)): /gm)].map((m) => m[1]!.trim());
+  };
+  let n = 0;
+  for (const config of svelteConfigs()) {
+    if (!config.marketing) continue;
+    const src = composeAuthTs(config);
+    const keys = topKeys(src);
+    expect({ config, dup: keys.filter((k, i) => keys.indexOf(k) !== i) }).toEqual({ config, dup: [] });
+    expect(src.match(/joinAtSignUp\(/g)).toHaveLength(1);
+    expect(src).toContain('if (ctx?.path === "/sign-up/email" && ctx.request && ctx.headers?.get(CONSENT_HEADER) === "yes") await joinAtSignUp(user.email, new URL(ctx.request.url).origin);');
+    // The invite gate first, then the consent hook, then the delete hooks, then the session hook: the existing hooks keep their order.
+    const deletes = config.admin || (config.payments && config.accountDeletion);
+    expect({ config, shape: shape(src) }).toEqual({ config, shape: ["user", "create", ...(config.inviteOnly ? ["before"] : []), "after", ...(deletes ? ["delete", "after"] : []), ...(config.admin ? ["session", "create", "before"] : [])] });
+    n++;
+  }
+  expect(n).toBeGreaterThan(10);
+  expect(compose({ inviteOnly: true })).not.toContain("joinAtSignUp");
+});
+
 // #153: --admin alone composes the same set-password plugin over ADMIN_EMAILS (its behavior is tested on a real Better Auth instance in the app, tests/admin-signup.test.ts).
 test("--admin without --invite-only composes the set-password plugin over ADMIN_EMAILS and keeps the verify mail for unlisted addresses only", () => {
   const src = compose({ admin: true });
