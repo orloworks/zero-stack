@@ -28,10 +28,11 @@ vi.mock("void/db", async () => {
   };
   return { db: Object.assign(db, { batch: async (qs: never[]) => sqlite.transaction(() => qs.map(exec))() }), sqlite, ...orm };
 });
-vi.mock("void", () => ({ defineHandler: (h: unknown) => h })); // the route file only wraps its handler
+vi.mock("void", () => ({ defineHandler: (h: unknown) => h, defineScheduled: (h: unknown) => h })); // the route and cron files only wrap their handlers
 vi.mock("@schema", async () => await import("../db/schema/marketing"));
 
-const { CEILING_PER_HOUR, LISTS, CONFIRM_TTL_MS, confirm, readConfirmation, removeSubscriber, requestAgain, requestJoin, RESEND_MS, unsubscribe } = await import("../src/consent");
+const { CEILING_PER_HOUR, LISTS, CONFIRM_TTL_MS, confirm, purgeUnconfirmed, PURGE_BATCH, readConfirmation, removeSubscriber, requestAgain, requestJoin, RESEND_MS, unsubscribe } = await import("../src/consent");
+const { default: purgeJob } = await import("../crons/purge-pending");
 const { POST: unsubscribeRoute } = (await import("../routes/api/lists/unsubscribe")) as unknown as { POST: (c: never) => Promise<Response> };
 const { Hono } = await import("hono");
 const { removeSubscriberOrRefuse } = await import("../src/subscriber-removal");
@@ -330,7 +331,7 @@ it("the one-click POST with a token and no list or scope withdraws every list (R
   expect(rows("select state, withdrawn_how from consent")).toEqual([{ state: "unsubscribed", withdrawn_how: "one-click" }, { state: "unsubscribed", withdrawn_how: "one-click" }]);
 });
 
-it("the next subscribe purges a subscriber whose consent is all pending and older than seven days, and keeps confirmed, younger and unmailed rows", async () => {
+it("the purge removes a subscriber whose consent is all pending and older than seven days, keeps confirmed, younger and mixed ones, and a rerun removes nothing", async () => {
   const STALE = "stale@example.com", FRESH = "fresh@example.com", KEPT = "kept@example.com", MIXED = "mixed@example.com";
   for (const to of [STALE, FRESH, KEPT]) await requestJoin(to, LIST, ASK);
   await confirm(linkToken(2)); // kept
@@ -338,9 +339,37 @@ it("the next subscribe purges a subscriber whose consent is all pending and olde
   await confirm(linkToken());
   sqlite.prepare("insert into consent select subscriber_id, 'other', 'pending', source, page, wording, requested_at, null, null, null, 'tok-mixed' from consent where list = ? and subscriber_id = (select id from subscriber where email = ?)").run(LIST, MIXED);
   for (const to of [STALE, KEPT, MIXED]) age(to, CONFIRM_TTL_MS + 1000);
-  await requestJoin("new@example.com", LIST, ASK);
+  await requestJoin("new@example.com", LIST, ASK); // a subscribe no longer purges
+  expect(rows("select email from subscriber where email = ?", STALE)).toHaveLength(1);
+  expect(await purgeUnconfirmed()).toBe(1);
   expect(rows("select email from subscriber order by email").map((r) => r.email)).toEqual([FRESH, KEPT, MIXED, "new@example.com"]);
   expect(rows("select * from consent c where not exists (select 1 from subscriber s where s.id = c.subscriber_id)")).toHaveLength(0);
+  expect(await purgeUnconfirmed()).toBe(0);
+});
+
+it("the purge removes at most its batch per run; the next run takes the rest", async () => {
+  const insert = sqlite.prepare("insert into subscriber (id, email, unsubscribe_token, created_at) values (?, ?, ?, 0)");
+  const pending = sqlite.prepare("insert into consent (subscriber_id, list, state, source, page, wording, requested_at) values (?, ?, 'pending', 'form', '/subscribe', 'w', 0)");
+  for (let i = 0; i < PURGE_BATCH + 1; i++) {
+    insert.run(`s${i}`, `s${i}@example.com`, `t${i}`);
+    pending.run(`s${i}`, LIST);
+  }
+  expect(await purgeUnconfirmed()).toBe(PURGE_BATCH);
+  expect(await purgeUnconfirmed()).toBe(1);
+  expect(rows("select * from subscriber")).toHaveLength(0);
+});
+
+it("the daily job runs the purge and logs only the count", async () => {
+  await requestJoin(ANN, LIST, ASK);
+  age(ANN, CONFIRM_TTL_MS + 1000);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await (purgeJob as unknown as () => Promise<void>)();
+    expect(log.mock.calls).toEqual([["cron purge-pending: removed 1 unconfirmed subscribers"]]);
+  } finally {
+    log.mockRestore();
+  }
+  expect(rows("select * from subscriber")).toHaveLength(0);
 });
 
 it("a subscriber deleted between the insert and the select is answered like any address, and mails nothing", async () => {

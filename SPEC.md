@@ -519,7 +519,7 @@ page and posting the form from another site are later tickets.
   repeatable, the same answer for an unknown token. **Its exemption is scoped to this one route**: Void applies no origin check to route handlers (page actions get one, Better Auth's covers
   `/api/auth`), so every other route under `/api/lists/` and every `/api/admin/` route calls `requireSameOrigin`, and this one does not and never reads a session or cookie, acting only on the
   secret token in its address. "Subscribe again" (`POST /api/lists/resubscribe`, same origin) is a new request: it mails a confirmation and confirms nothing by itself.
-- **Purge.** Each subscribe request first deletes up to 100 subscribers whose consent rows are all `pending` and whose newest request is older than the seven-day link lifetime (consent rows go by the cascade); no cron. A request that finds its subscriber gone mid-way answers as for any address, and a failed consent write gives back the ceiling and address slots.
+- **Purge.** The daily job `crons/purge-pending.ts` (#164) deletes up to 100 subscribers whose consent rows are all `pending` and whose newest request is older than the seven-day link lifetime (consent rows go by the cascade). A request that finds its subscriber gone mid-way answers as for any address, and a failed consent write gives back the ceiling and address slots.
 - **Account deletion.** For a **verified** account, the subscriber and consent rows for the user's email are removed first (an unverified account does not own its address: sign-up does not wait for verification, so deleting a squatter's account must not wipe the real owner's subscription, and it leaves them alone), ahead of the subscription cancel and the file purge, on both paths: in `deleteUser.beforeDelete`
   (`--account-deletion`) and as the admin guard's `removeSubscriber` option (the remove-user before-hook), both through `removeSubscriberOrRefuse` (`src/subscriber-removal.ts`). A failed removal
   refuses the deletion with 500 `SUBSCRIBER_REMOVAL_FAILED` ("Couldn't remove the account's email subscriptions, so the account was not deleted. Try again."), which the Account page and the
@@ -583,6 +583,21 @@ The tracer for stats: the counts an app reports about itself, never about a pers
   `personProblems` itself now accepts `null` (a number the app could not read) and walks a list's items. Overview: a Billing table per plan, a Subscriptions table (trials, past due, canceled in 30 days), an MRR line per currency with the list-price note, or
   `role="alert"` "Couldn't read prices from Stripe, so revenue is not shown.". Gate (`svelte-stats` with `--payments`, and the full permutation): the fake Stripe serves the prices; the
   counts and MRR over the route and on the Overview match the gate's own sums over the rows; placeholder key and the fake Stripe down give `mrr: null` with the counts intact.
+
+## Scheduled cleanup jobs (svelte; ticket #164)
+
+Void runs every `crons/**/*.ts` that exports `cron` and a `defineScheduled` default (`void/docs/guide/jobs.md`); the handler runs inside `withRuntimeEnv`, so `void/db`
+and `void/storage` work there. Each job runs daily at `0 4 * * *` (one expression, so it counts once against Void's limit), is idempotent (one conditional delete, or
+a re-check), bounded per run, logs counts only and catches its own error.
+
+- No job for expired `verification` rows: Better Auth 1.7.29 deletes every expired row itself on a token lookup, at most once a minute per isolate
+  (`findVerificationValue`, `dist/db/internal-adapter.mjs:835-850`; the issue brief's "expired rows stay" is out of date).
+- `--marketing`: `crons/purge-pending.ts` calls `purgeUnconfirmed` in `src/consent.ts` (the purge moved out of the subscribe path).
+- `--storage` where a user can be deleted (`--account-deletion` or `--admin`): `crons/sweep-orphan-files.ts` lists `users/` by delimiter, asks the user table which ids
+  still exist (chunks of 100, an error deletes nothing) and purges up to 50 orphaned users' prefixes a run, reading at most 10 listing pages.
+- Those two files are scaffold-owned by exact path; any other file in `crons/` is app-owned. `AGENTS.md` (Scheduled jobs) gives the dev trigger:
+  `POST /__void/scheduled` with `x-void-dev-trigger` from `.void/dev-trigger-token`. The gate (`checks/crons.ts`) seeds a stale and a fresh pending subscriber, an orphaned and a referenced file, triggers the
+  expression once and checks what is left.
 
 ## Setup guide
 

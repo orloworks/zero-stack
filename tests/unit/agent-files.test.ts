@@ -232,3 +232,26 @@ test("a svelte app with auth documents signedIn(); one without auth does not (#1
   for (const s of ["## Tests that need a signed-in user", "tests/signed-in.ts", "signedIn(", "DEV_URL", "Never add `testUtils`", "needs network", "{ headers, cookie, cookies, user }", "skips the app's own sign-in checks"]) expect(on).toContain(s);
   expect(await text(false)).not.toContain("signed-in");
 });
+
+test("svelte apps with marketing or a file sweep document their scheduled jobs and the dev trigger; others get none (#164)", async () => {
+  const { writeAgentFiles } = await import("../../src/agent-files");
+  const text = (extra: Record<string, unknown>) => {
+    const dir = tmp();
+    writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
+    writeAgentFiles(dir, { name: "app", framework: "svelte", tailwind: false, shadcn: false, zodRpc: false, auth: true, ...extra });
+    const all = readFileSync(join(dir, "AGENTS.md"), "utf8");
+    return all.slice(0, all.indexOf("## Scaffold-owned files")); // that section names every shipped job file, whatever the flags
+  };
+  const marketing = text({ marketing: true, admin: true });
+  for (const s of ["## Scheduled jobs", "`purge-pending.ts`", "The daily job `crons/purge-pending.ts` deletes", "POST http://localhost:5173/__void/scheduled", "x-void-dev-trigger: $(cat .void/dev-trigger-token)", '"cron":"0 4 * * *"', "logging counts only", "Better Auth deletes them itself"]) expect(marketing).toContain(s);
+  expect(marketing).not.toContain("sweep-orphan-files.ts");
+  expect(marketing).not.toContain("there is no cron");
+  for (const extra of [{ storage: true, accountDeletion: true }, { storage: true, admin: true }]) {
+    const sweep = text(extra);
+    expect(sweep).toContain("`sweep-orphan-files.ts`");
+    expect(sweep).not.toContain("purge-pending.ts");
+  }
+  expect(text({ storage: true })).not.toContain("## Scheduled jobs"); // no user can be deleted, so no file is orphaned
+  expect(text({})).not.toContain("## Scheduled jobs");
+  expect(text({ framework: "react", storage: true, admin: true })).not.toContain("## Scheduled jobs");
+});

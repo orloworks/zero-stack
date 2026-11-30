@@ -92,9 +92,9 @@ test("the first-deploy rule is word for word in the handoff, its prompt, and AGE
 // (d697f11, the commit before #173), recomputed for #138's Browser tests section and its scaffold-owned list entry, and #167's "Test-only routes"
 // section, and #140's "Deleting a user's data" section and its src/app/user-data.ts entry, and #189's "Stats" section and #190's stats route subsection and its
 // routes/api/stats.ts entry, and #192's marketing sentence in it, and #141's "Name the data controller" setup step, "Privacy and terms drafts" section,
-// src/app/legal.ts entry and displayPrice sentence, and #191's "Payments in the stats" subsection (strip all of them and the hash is 16e6c03d…, the pre-#173 value).
+// src/app/legal.ts entry and displayPrice sentence, and #191's "Payments in the stats" subsection, and #164's "Scheduled jobs" section, its marketing purge sentence and its crons/ entry (strip all of them and the hash is 16e6c03d…, the pre-#173 value).
 // Pins #173's 'only the rule changed' check: when AGENTS.md copy changes on purpose, recompute this from the new text.
-const PRE_RULE = "9a810f11847b9c1830223a49e05599fc3f3be346ed29869078909e3f194a6306";
+const PRE_RULE = "9f95c69e4c5a08c4cd3dc3c393642c1ebf3ca5821e659a14cdeff27f8c204f20";
 test("AGENTS.md differs from its pre-#173 text only by the rule and its blank line", () => {
   const dir = mkTmp("zs-handoff-");
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");

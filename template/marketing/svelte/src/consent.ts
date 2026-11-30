@@ -47,16 +47,6 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
   const now = new Date();
   const since = new Date(now.getTime() - RESEND_MS);
   const hour = hourOf(now);
-  // Opportunistic purge, no cron: an address whose consent is all pending, and whose newest request is past the link's lifetime, was never confirmed and never can be. Its
-  // consent rows go with it (the cascade). A failure is logged and does not stop this request.
-  const cutoff = now.getTime() - CONFIRM_TTL_MS;
-  try {
-    await db.delete(subscriber).where(
-      sql`${subscriber.id} in (select s.id from subscriber s where exists (select 1 from consent c where c.subscriber_id = s.id) and not exists (select 1 from consent c where c.subscriber_id = s.id and (c.state <> 'pending' or c.requested_at >= ${cutoff})) limit 100)`,
-    );
-  } catch (e) {
-    console.error("marketing: could not purge unconfirmed addresses", e instanceof Error ? e.message : "unknown error");
-  }
   // The row is made first because the address's slot lives on it and two first-time requests must meet at one row (the insert is one conditional write: the loser's does
   // nothing). An address is not kept unless it is mailed: whichever request made the row takes it away again, in one conditional delete, when no mail goes out.
   const created = (await db.insert(subscriber).values({ id: crypto.randomUUID(), email, unsubscribeToken: randomToken(), createdAt: now, lastMailAt: null }).onConflictDoNothing().returning({ id: subscriber.id })).length === 1;
@@ -139,6 +129,20 @@ async function request(email: string, list: ListDecl, ask: Ask): Promise<void> {
     }
     throw e;
   }
+}
+
+export const PURGE_BATCH = 100; // subscribers removed per run of the daily job (crons/purge-pending.ts)
+
+// The daily purge: an address whose consent is all pending, and whose newest request is past the link's lifetime, was never confirmed and never can be. Its consent
+// rows go with it (the cascade). One conditional delete, so a second run (or two at once) removes only what is still stale. Returns how many subscribers went.
+export async function purgeUnconfirmed(now: Date = new Date(), limit = PURGE_BATCH): Promise<number> {
+  const { db, sql, subscriber } = await store();
+  const cutoff = now.getTime() - CONFIRM_TTL_MS;
+  const gone = await db
+    .delete(subscriber)
+    .where(sql`${subscriber.id} in (select s.id from subscriber s where exists (select 1 from consent c where c.subscriber_id = s.id) and not exists (select 1 from consent c where c.subscriber_id = s.id and (c.state <> 'pending' or c.requested_at >= ${cutoff})) limit ${limit})`)
+    .returning({ id: subscriber.id });
+  return gone.length;
 }
 
 // What a route checks before it answers, so the answer does not wait for the work: the address and the list, or why they are refused.
