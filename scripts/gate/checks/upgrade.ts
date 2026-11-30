@@ -7,6 +7,7 @@ import { scaffoldOwned } from "../../../src/ownership";
 import { run, scaffold } from "../../../src/pipeline";
 import { UPGRADE_BASELINE } from "../../../src/versions";
 import type { Ctx } from "../shared";
+import { emptyLists } from "./emptied";
 
 // The upgrade honesty test (#101, entry `svelte-upgrade`): an app that edits only its declaration file upgrades with no conflict and a green verify.
 // It lives in a check module, not in a script of its own, because the ci:full cache hashes only gate.ts, every file under scripts/gate/ (checks/ included), and src/.
@@ -120,11 +121,7 @@ export async function upgradeGate(ctx: Ctx): Promise<void> {
   // 6. With --payments: every list emptied (the example routes are already gone) still verifies. Feature, plan and plan-feature types are `never` then, so scaffold-owned
   // code must not index or call through them (#105, fix round 1).
   if (plansExist) {
-    const fs = (f: string, edit: (s: string) => string) => writeFileSync(join(app, f), edit(readFileSync(join(app, f), "utf8")));
-    fs("src/app/features.ts", (s) => s.replace(/export const FEATURES = \[[^\]]*\] as const;/, "export const FEATURES = [] as const;").replace(/(export const PLAN_FEATURES[^=]*= )\{[^]*?\};/, "$1{};"));
-    fs("src/app/plans.ts", (s) => s.replace(/export const PLANS = \[[^]*?\] as const/, "export const PLANS = [] as const"));
-    const emptied = readFileSync(join(app, "src/app/features.ts"), "utf8") + readFileSync(join(app, "src/app/plans.ts"), "utf8");
-    for (const want of ["FEATURES = [] as const", "= {};", "PLANS = [] as const"]) if (!emptied.includes(want)) throw new Error(`the gate could not empty a list: no "${want}" after the edit`);
+    emptyLists(app);
     await run([process.execPath, "x", "vp", "check", "--fix"], app); // formatting only; the empty lists are what verify must accept
     await run([process.execPath, "run", "verify"], app);
     console.log("gate: with the features, plan features and plans lists emptied, verify passes");
