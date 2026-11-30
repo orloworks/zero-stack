@@ -2,7 +2,7 @@
 // Optional args choose the permutation: bun scripts/gate.ts [--framework vue] [--<feature flag from src/flags.ts>...] [--name x]
 // This file is the entry: arguments, the temp folder, scaffold, the fixed ordered list of check modules (scripts/gate/checks/) and cleanup.
 // The app under test is driven through the harness (scripts/gate/harness.ts); every check lives in a module.
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { argv as featureArgv, FEATURE_LIST, validateFlags } from "../src/flags";
@@ -14,6 +14,7 @@ import { allowlistChecks } from "./gate/checks/allowlist";
 import { authChecks, writeAuthFixtures } from "./gate/checks/auth";
 import { cronsChecks } from "./gate/checks/crons";
 import { deployWorkflowChecks } from "./gate/checks/deploy-workflow";
+import { emptiedGate } from "./gate/checks/emptied";
 import { firstDevChecks } from "./gate/checks/first-dev";
 import { formsChecks } from "./gate/checks/forms";
 import { guidedGate } from "./gate/checks/guided";
@@ -36,6 +37,8 @@ const name = arg("--name") ?? "gate-app";
 const app = join(root, name);
 const vp = join(app, "node_modules/.bin/vp");
 
+// Every exit path (pass, fail, process.exit, a signal) ends the output with `exit=N`, so a log read later always shows how the run ended.
+process.on("exit", (code) => writeSync(1, `exit=${code}\n`));
 // SIGINT/SIGTERM: every child (steps, dev server) is killed and awaited, then the temp dir goes; exit 130/143.
 onTerminate(() => rmSync(root, { recursive: true, force: true }), 10_000);
 
@@ -64,33 +67,36 @@ try {
     });
     scaffoldChecks(ctx);
     deployWorkflowChecks(ctx);
-    if (hasSeq(["--upgrade"])) { // gate-only flag (matrix entry svelte-upgrade): the honesty test replaces the HTTP checks
+    if (hasSeq(["--emptied"])) { // gate-only flag (run by `bun run ci`): every declared list emptied still verifies; replaces the build and HTTP checks
+      await emptiedGate(ctx);
+    } else if (hasSeq(["--upgrade"])) { // gate-only flag (matrix entry svelte-upgrade): the honesty test replaces the HTTP checks
       await upgradeGate(ctx);
       rmSync(root, { recursive: true, force: true }); // process.exit skips the finally below; nothing else is running
       process.exit(0);
+    } else {
+      // Pre-build writes: the auth checks need a plugin in the app's auth extension and a route (their text lives in checks/auth.ts), and both must be in
+      // the app before `vp check` formats it and `vp build` bundles it.
+      if (config.framework === "svelte" && config.auth) {
+        writeAuthFixtures(app);
+        await step(["check", "--fix"]);
+      }
+      await step(["check"]);
+      await step(["build"]);
+      // The check modules, in this order. The order is load-bearing: storage asserts the file store holds only its own file, admin expects audit counts
+      // that payments would change, and secrets runs last because it leaves `.env` rewritten. The auth checks hand the invite-only users to the allowlist checks.
+      await staticChecks(ctx);
+      const { port } = await firstDevChecks(ctx);
+      await legalChecks(ctx, { port });
+      const invited = await authChecks(ctx, { port });
+      await formsChecks(ctx, { port });
+      await allowlistChecks(ctx, invited);
+      await adminChecks(ctx);
+      await paymentsChecks(ctx, { port });
+      await marketingChecks(ctx); // its admin deletions add audit entries the admin checks count, and it restarts the dev server itself
+      await statsChecks(ctx); // restarts the dev server itself, with its own admin list
+      await cronsChecks(ctx); // the cleanup jobs remove rows and files earlier modules left, so they run after every check that counts them
+      await secretsChecks(ctx);
     }
-    // Pre-build writes: the auth checks need a plugin in the app's auth extension and a route (their text lives in checks/auth.ts), and both must be in
-    // the app before `vp check` formats it and `vp build` bundles it.
-    if (config.framework === "svelte" && config.auth) {
-      writeAuthFixtures(app);
-      await step(["check", "--fix"]);
-    }
-    await step(["check"]);
-    await step(["build"]);
-    // The check modules, in this order. The order is load-bearing: storage asserts the file store holds only its own file, admin expects audit counts
-    // that payments would change, and secrets runs last because it leaves `.env` rewritten. The auth checks hand the invite-only users to the allowlist checks.
-    await staticChecks(ctx);
-    const { port } = await firstDevChecks(ctx);
-    await legalChecks(ctx, { port });
-    const invited = await authChecks(ctx, { port });
-    await formsChecks(ctx, { port });
-    await allowlistChecks(ctx, invited);
-    await adminChecks(ctx);
-    await paymentsChecks(ctx, { port });
-    await marketingChecks(ctx); // its admin deletions add audit entries the admin checks count, and it restarts the dev server itself
-    await statsChecks(ctx); // restarts the dev server itself, with its own admin list
-    await cronsChecks(ctx); // the cleanup jobs remove rows and files earlier modules left, so they run after every check that counts them
-    await secretsChecks(ctx);
   }
 } catch (e) {
   console.error(`gate failed: ${(e as Error).message}`);

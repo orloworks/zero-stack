@@ -1,4 +1,5 @@
 import type Sqlite from "better-sqlite3";
+import type { ListDecl } from "../src/lib/consent-core";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 
 // The consent module's real queries, on an in-memory SQLite behind the same drizzle calls. void/db (and the mail sender) are the only stand-ins.
@@ -34,7 +35,7 @@ vi.mock("void/db", async () => {
 vi.mock("void", () => ({ defineHandler: (h: unknown) => h, defineScheduled: (h: unknown) => h })); // the route and cron files only wrap their handlers
 vi.mock("@schema", async () => await import("../db/schema/marketing"));
 
-const { CEILING_PER_HOUR, LISTS, CONFIRM_TTL_MS, confirm, emailPreferences, joinAtSignUp, purgeUnconfirmed, PURGE_BATCH, readConfirmation, removeSubscriber, requestAgain, requestJoin, RESEND_MS, saveEmailPreferences, unsubscribe } = await import("../src/consent");
+const { CEILING_PER_HOUR, LISTS: declared, CONFIRM_TTL_MS, confirm, emailPreferences, joinAtSignUp, purgeUnconfirmed, PURGE_BATCH, readConfirmation, removeSubscriber, requestAgain, requestJoin, RESEND_MS, saveEmailPreferences, unsubscribe } = await import("../src/consent");
 const { SIGN_UP_CONSENT } = await import("../src/lib/consent-core");
 const { default: purgeJob } = await import("../crons/purge-pending");
 const { POST: unsubscribeRoute } = (await import("../routes/api/lists/unsubscribe")) as unknown as { POST: (c: never) => Promise<Response> };
@@ -43,6 +44,8 @@ const { removeSubscriberOrRefuse } = await import("../src/subscriber-removal");
 const { sqlite } = (await import("void/db")) as unknown as { sqlite: Sqlite.Database };
 
 // The first declared list, whatever the app has renamed it to.
+// Read as any number of lists: an app that empties LISTS still type-checks (the mock above supplies two).
+const LISTS: readonly ListDecl[] = declared;
 const DECL = LISTS[0]!;
 const LIST = DECL.name;
 const ASK = { origin: "http://app.test", page: "/subscribe" };
