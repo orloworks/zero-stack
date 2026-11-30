@@ -83,9 +83,9 @@ export const STEPS: Step[] = [
   },
   {
     id: "turnstile-other-site", on: (c) => !!c.marketing, title: "Add the other site's hostname to the Turnstile widget", who: "agent",
-    why: "Only when the subscribe form goes on another site (the snippet in AGENTS.md, Marketing mail): that site's origin goes in `FORM_ORIGINS` in `src/app/lists.ts`, and its hostname in the widget, or every token from it fails. `--domains` replaces the widget's list, so name the app's host and every other site's hostname. The check passes once at least one origin is declared and every declared hostname is on the widget; while none is declared it fails, so an app that keeps the form on its own pages leaves this one row failing.",
+    why: "Only when the subscribe form goes on another site (the snippet in AGENTS.md, Marketing mail): that site's origin goes in `FORM_ORIGINS` in `src/app/lists.ts`, and its hostname in the widget, or every token from it fails. `--domains` replaces the widget's list, so name the app's host and every other site's hostname. With no other origin declared there is nothing to do and the check passes; once one is declared it fails until every declared hostname is on the widget.",
     action: "`cf turnstile widgets update <site key> --name <app-name> --mode managed --domains <app-host> <other-site-host>`",
-    verify: `test -f src/app/lists.ts && hosts=$(awk '/^export const FORM_ORIGINS/{f=1} f' src/app/lists.ts | grep -oE 'https?://[^/"[:space:]]+' | sed -E 's#^https?://##; s#:[0-9]+$##') && [ -n "$hosts" ] && out=$(cf turnstile widgets list) && for h in $hosts; do tr -cs 'a-z0-9.-' '\\n' <<<"$out" | grep -Fxq "$h" || exit 1; done`,
+    verify: `test -f src/app/lists.ts && hosts=$(awk '/^export const FORM_ORIGINS/{f=1} f' src/app/lists.ts | grep -oE 'https?://[^/"[:space:]]+' | sed -E 's#^https?://##; s#:[0-9]+$##') && { [ -z "$hosts" ] || { out=$(cf turnstile widgets list) && for h in $hosts; do tr -cs 'a-z0-9.-' '\\n' <<<"$out" | grep -Fxq "$h" || exit 1; done; }; }`,
   },
   {
     id: "signup-allowlist", on: (c) => !!c.inviteOnly, title: "Set the sign-up allowlist", who: "human",

@@ -390,7 +390,7 @@ test("the Name the data controller step fails while src/app/legal.ts holds a pla
   expect(verify()).toBe(0);
 });
 
-// #115: the other-site step fails until an origin is declared, then passes only when the widget lists every declared origin's hostname.
+// #115: the other-site step passes with no other origin declared (nothing to do), and otherwise only when the widget lists every declared origin's hostname.
 test("the other-site Turnstile step checks each FORM_ORIGINS hostname against the widget, and only with --marketing", () => {
   expect(stepsFor(cfg({ turnstile: true })).some((s) => s.id === "turnstile-other-site")).toBe(false);
   const ids = stepsFor(cfg({ marketing: true })).map((s) => s.id);
@@ -411,7 +411,7 @@ test("the other-site Turnstile step checks each FORM_ORIGINS hostname against th
   const shipped = readFileSync(join(import.meta.dir, "../../template/marketing/svelte/src/app/lists.ts"), "utf8");
   const write = (origins: string) => writeFileSync(join(dir, "src/app/lists.ts"), shipped.replace("export const FORM_ORIGINS: ReadonlyArray<string> = [];", `export const FORM_ORIGINS: ReadonlyArray<string> = [${origins}];`));
   write("");
-  expect(verify('"www.acme.com"')).not.toBe(0); // nothing declared (the comment's example origin is not read): not done yet
+  expect(verify("www.acme.com")).toBe(0); // nothing declared (the comment's example origin is not read): nothing to do
   expect(readFileSync(log, "utf8")).toBe(""); // and cf is not called
   write('"https://www.acme.test", "http://localhost:4321"');
   const json = (domains: string[]) => JSON.stringify({ result: [{ sitekey: "0x4", domains }] }, null, 2);

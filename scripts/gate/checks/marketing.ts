@@ -392,6 +392,7 @@ async function otherSiteChecks({ app, h }: Ctx, env: string, k: OtherSiteKit): P
     // The app's own origin may post the same plain form to the route too. Not in `responses`: Vite's dev server (server.cors) reflects a localhost Origin.
     const own = await post(k.addr("site-own"), { origin: b });
     check(landsOnFixedPage(own), `a plain form post from the app's own origin -> ${own.status} ${own.headers.get("location")}`);
+    check(responses.every((r) => /(^|,\s*)origin(\s*,|$)/i.test(r.headers.get("vary") ?? "")), `a subscribe response lacks Vary: Origin: ${responses.map((r) => `${r.status} ${r.headers.get("vary")}`).join(", ")}`);
     const cors = responses.flatMap((r) => [...r.headers.keys()].filter((n) => n.toLowerCase().startsWith("access-control-")));
     check(!cors.length, `a subscribe response to another site carried CORS headers: ${cors.join(", ")}`);
     // A preflight from the listed origin is never allowed, so a script on that site can never read a response. In dev Vite answers every OPTIONS itself

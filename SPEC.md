@@ -540,7 +540,7 @@ are later tickets. The admin Subscribers page is #114 and the form on another si
   keeps the JSON answer. No `Access-Control-*` header is ever sent: the plain form needs none, and a script on another site gets no readable answer. The consent row records source `site` and the
   posting origin as its page (the admin page shows "the form on another site"), and the address gets the ordinary confirmation mail. Setup step `turnstile-other-site` (agent, after
   `turnstile-widget`, only with `--marketing`): add each declared origin's hostname to the widget (`cf turnstile widgets update <site key> ... --domains`, which replaces the list); its verify
-  reads `FORM_ORIGINS` from `src/app/lists.ts`, fails while none is declared, and otherwise needs every hostname as a whole token in `cf turnstile widgets list`. Generated tests: `tests/request-helpers.test.ts`
+  reads `FORM_ORIGINS` from `src/app/lists.ts`, passes with none declared (nothing to do), and otherwise needs every hostname as a whole token in `cf turnstile widgets list`. Generated tests: `tests/request-helpers.test.ts`
   (an empty token refused without calling Cloudflare, a token solved on a hostname not allowed refused), `tests/admin.test.ts` (`requireSameOrigin` with listed origins) and the origins cases in
   `tests/declarations.test.ts`. Gate: the marketing module's last step reads the snippet from `AGENTS.md`, restarts the dev server with one origin declared, and posts the snippet's fields
   form-encoded: from the listed origin 303 to `/check-inbox` with one mail and source `site`; an unlisted, look-alike or missing Origin 403 and no token 400 with nothing written or mailed;
