@@ -13,6 +13,7 @@ import { adminChecks } from "./gate/checks/admin";
 import { allowlistChecks } from "./gate/checks/allowlist";
 import { authChecks, writeAuthFixtures } from "./gate/checks/auth";
 import { cronsChecks } from "./gate/checks/crons";
+import { deployWorkflowChecks } from "./gate/checks/deploy-workflow";
 import { firstDevChecks } from "./gate/checks/first-dev";
 import { formsChecks } from "./gate/checks/forms";
 import { guidedGate } from "./gate/checks/guided";
@@ -62,6 +63,7 @@ try {
       return scaffold(config, app);
     });
     scaffoldChecks(ctx);
+    deployWorkflowChecks(ctx);
     if (hasSeq(["--upgrade"])) { // gate-only flag (matrix entry svelte-upgrade): the honesty test replaces the HTTP checks
       await upgradeGate(ctx);
       rmSync(root, { recursive: true, force: true }); // process.exit skips the finally below; nothing else is running
