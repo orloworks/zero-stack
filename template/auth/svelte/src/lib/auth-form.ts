@@ -21,13 +21,15 @@ const text = (v: unknown): string => (typeof v === "string" ? v : "");
 
 // A Better Auth endpoint, called as the browser client would call it: through auth.handler, with the request's own headers and a JSON body. auth.api.* would skip the
 // router's rate limit, origin check and the captcha plugin (onRequest steps, not hooks); this way every hook, plugin and limit runs as it does for /api/auth.
-// `captcha` is the Turnstile widget's token (its form field), sent as the x-captcha-response header the captcha plugin reads. Better Auth's cookies go out with the page.
-export async function authCall(c: CloudContext, path: string, body: AuthBody, captcha?: string): Promise<AuthResult> {
+// `captcha` is the Turnstile widget's token (its form field), sent as the x-captcha-response header the captcha plugin reads. `extra` are headers the action sets
+// itself (they replace the browser's own). Better Auth's cookies go out with the page.
+export async function authCall(c: CloudContext, path: string, body: AuthBody, captcha?: string, extra: Record<string, string> = {}): Promise<AuthResult> {
   const headers = new Headers(c.req.raw.headers);
   headers.set("content-type", "application/json");
   headers.delete("content-length");
   headers.delete("x-captcha-response");
   if (captcha) headers.set("x-captcha-response", captcha);
+  for (const [name, value] of Object.entries(extra)) headers.set(name, value);
   const res = await getAuth(c).handler(new Request(new URL(`/api/auth${path}`, c.req.url), { method: "POST", headers, body: JSON.stringify(body) }));
   for (const cookie of res.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
   const data: unknown = await res.json().catch(() => null);

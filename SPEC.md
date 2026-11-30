@@ -493,19 +493,19 @@ finishing. No wrangler files, ever (Void migrates a root `wrangler.jsonc` itself
 
 The tracer for marketing mail: a person with no account joins a list, confirms from their inbox, and leaves again, and deleting an account takes its subscriber with it.
 **No marketing mail is sent**: the only mail is the one plain-text confirmation, through the transactional sender (`send()` in `src/mail.ts`, which stays for sign-in mail
-and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates, campaigns, the Account page tick and the sign-up checkbox
-are later tickets. The admin Subscribers page is #114 and the form on another site #115 (below).
+and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates and campaigns are later tickets. The admin Subscribers page is #114,
+the form on another site #115 and the sign-up checkbox and the Account page's Email preferences #117 (below).
 
 - **Lists** are declared in `src/app/lists.ts` (app-owned, data only; type-only imports): `LISTS`, each `{ name, label, description }`, shipping `newsletter`. `src/consent.ts` (scaffold-owned) imports and
   re-exports it. It also declares `FORM_ORIGINS` (`ReadonlyArray<string>`, empty by default, last in the file): the other sites allowed to post the subscribe form (#115). The declarations test checks the file (unique, lower-case names; a label and a description; each origin unique and exactly an origin, scheme `http` or `https` and host, no path). Rows for an undeclared list are ignored.
 - **Records** (`db/schema/marketing.ts`, re-exported from `db/schema.ts`; migration from `void db generate`). `subscriber`: one row per address, lower case, unique, a random 256-bit
   unsubscribe token (unique, never expires, not signed), created time, and the time the last confirmation mail to it was requested (the per-address throttle); no user id. `mail_ceiling`: one row per clock hour with the count of confirmation mails sent in it. `consent`: one row per subscriber and list (primary key), the current state only (`pending`, `confirmed`,
-  `unsubscribed`), source, page, the exact wording shown (`label: description`), requested, confirmed and withdrawn times, how it was withdrawn (`link`, `one-click` or `admin`), a random confirm
+  `unsubscribed`), source, page, the exact wording shown (`label: description`), requested, confirmed and withdrawn times, how it was withdrawn (`link`, `one-click`, `admin` or `account`), a random confirm
   token (unique, valid seven days from the request, cleared on withdrawal). Asking again overwrites the row.
 - **The consent module** (`src/consent.ts`; pages and routes call its named entry points, never the tables): `requestJoin` (the form), `requestAgain` ("Subscribe again", found by
   unsubscribe token), `readConfirmation` (a read that never writes), `confirm` (the Confirm press), `unsubscribe` (one list or everything), `removeSubscriber` (throws on failure).
   The rules are pure, with no database or clock, in `src/lib/consent-core.ts`: `nextConsent(state, event, facts)` and `mayReceive(state)`. Only a Confirm press with a valid token, or a
-  verified user's own choice (an event the core defines and tests; no page uses it yet), reaches `confirmed`; a request for a confirmed address changes and mails nothing; only `confirmed` may
+  verified user's own choice (the Account page, #117), reaches `confirmed`; a request for a confirmed address changes and mails nothing; only `confirmed` may
   receive. Invariant, in the module and tested: every way of adding an address needs a confirmation from that inbox before any marketing mail goes to it.
 - **Joining.** `pages/subscribe.svelte` posts to `POST /api/lists/subscribe` (a route handler: the app's own origin or one in `FORM_ORIGINS`; a missing or other Origin is 403, through `requireSameOrigin(c, also)`). The server checks the Turnstile token itself (`src/turnstile-verify.ts`: header `x-captcha-response` or the form field `cf-turnstile-response`; an empty token is refused before Cloudflare is
   called, because the test secret passes anything; no secret, a network error, anything but `success: true`, or a reported `hostname` other than the posting origin's fails closed; only the always-pass test secret, which reports `example.com` for every token and is refused off localhost, may report that host). After the Turnstile and input checks the answer is always an immediate 200 "Check your inbox to confirm"
@@ -558,7 +558,25 @@ are later tickets. The admin Subscribers page is #114 and the form on another si
   to anyone but an admin; each action calls `requireSameOrigin` first. Generated test `tests/subscribers-db.test.ts`: the entry points refuse a non-admin; add and unsubscribe land with their
   audit entry or not at all; two adds at once mail once; the CSV holds only receivable addresses and escapes. Gate: the marketing module's step 9 (404s, Origin, search, filters, paging, add and
   the Confirm press, unsubscribe, the audit page, the CSV, the empty state, audit redaction on deletion) and the forms module's two Subscribers actions with JavaScript off.
-- `AGENTS.md` gets a Marketing mail section: where lists are declared, the confirmation invariant, no marketing mail through the transactional sender, and the Subscribers page.
+- **Sign-up checkbox** (#117). `pages/sign-up.svelte` (app-owned) gets an unticked checkbox at its own marker (`zero-stack:sign-up-consent`, before the Turnstile widget): `SIGN_UP_CONSENT`
+  from `src/lib/consent-core.ts`, "Send me product news by email. You can unsubscribe at any time.", field `emailConsent`. The sign-up action always passes `CONSENT_HEADER` (`x-email-consent`, `yes`
+  when ticked, otherwise `no`) to `authCall`, whose new `extra` headers replace the browser's own, so a header the browser sent never reaches Better Auth. The composer adds an `after` part to the
+  one `databaseHooks.user.create` key (after the invite gate's `before`): on `/sign-up/email` only, with the header `yes`, it calls `joinAtSignUp(email, origin)` in `src/consent.ts`, the ordinary
+  confirmation request for the first declared list (source `sign-up`, page `/sign-up`, wording the checkbox's words). Being an after-create hook, a refused sign-up (invite-only), a repeat sign-up over an
+  address that has an account, and the header on any other request or user-creating path ask nothing; a failed mail is logged and the account stands. Verifying or setting the password confirms nothing.
+  A direct `POST /api/auth/sign-up/email` with the header is the same as a tick: it only asks for a confirmation.
+- **Account page: Email preferences** (#117). `pages/settings.svelte` gets an "Email preferences" section at its own marker (`zero-stack:email-preferences`, before Delete account): for a verified user a
+  checkbox per declared list (ticked when confirmed; pending is not) and one Save posting every list to the `saveEmailPreferences` action, which calls `requireSameOrigin` and then
+  `saveEmailPreferences(getUser(), ticked)`; each list takes effect at once in both directions with no mail (the core's own-choice event: `confirmed` with source `account` and page `/settings`, or
+  `unsubscribed` with `withdrawn_how` `account`; a list whose state would not change is not written). Signed out 401, unverified 403 (the page shows "Verify your email to manage email preferences."), a
+  missing or foreign Origin 403. It acts only on the session's address, so a form subscriber with the same address is the one subscriber. `role="status"` "Email preferences saved." after a save.
+  Generated tests (`tests/consent-db.test.ts`): the sign-up request and its wording, a failed mail not thrown, tick and untick, no row from an untick, 401 and 403. Gate
+  (`scripts/gate/checks/account-consent.ts`, the marketing module's last step, on a fresh dev inbox; in `svelte-marketing`, `svelte-stats` and `svelte-all`, which has `--invite-only`): the page's
+  unticked labelled checkbox; a ticked sign-up mails one confirmation naming the list, and verifying (or setting the password) leaves it pending until the Confirm press; unticked, unticked with the browser's
+  own header, a repeat over a verified and an unverified account, an uninvited sign-up, and the header on sign-in, reset, update-user and resend write and mail nothing; the Account page's tick and untick,
+  its 401 and 403s, only the user's own address, a form subscriber signing up is one subscriber shown ticked, and deletion after an Account page tick removes the subscriber. The pages carry no
+  stylesheet: browser default focus rings and native controls, no fixed width.
+- `AGENTS.md` gets a Marketing mail section: where lists are declared, the confirmation invariant, no marketing mail through the transactional sender, the sign-up checkbox, the Account page's Email preferences, and the Subscribers page.
 
 ## `--stats` (svelte; spec #188, ticket #189)
 

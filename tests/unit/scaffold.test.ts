@@ -600,10 +600,10 @@ test("every svelte auth, Account, marketing, admin and invite form posts to a na
       }
       for (const [, target] of src.matchAll(/\bformaction=(\S+)/g)) own(`formaction=${target}`, target!);
     }
-    // sign-up, change password, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again; features, settings; on user detail
+    // sign-up, change password, email preferences, delete account, forgot, reset, subscribe, confirm, unsubscribe's leave and again; features, settings; on user detail
     // unban, send link, revoke a session, revoke all, override, ban, delete; with invites, add and a row's revoke (its Send invite is a formaction); subscribers' add and unsubscribe
     // sign-in's form is src/lib/SignInForm.svelte, posting to the action /sign-in passes it (checked in the D28 test)
-    expect(forms).toBe(flags.inviteOnly ? 22 : 20);
+    expect(forms).toBe(flags.inviteOnly ? 23 : 21);
   }
   for (const fw of ["react", "vue", "solid"]) // frozen at v0.1: method="post" only, as a security fix
     for (const f of readdirSync(join(import.meta.dir, "../../template/auth", fw, "pages")))
@@ -829,6 +829,29 @@ test("--marketing adds the Subscribers page, its export route and a nav entry af
     expect(readFileSync(join(dir, "pages/admin/layout.svelte"), "utf8")).toContain(`label: "${before}" },\n    { href: "/admin/subscribers", label: "Subscribers" },\n    { href: "/admin/features", label: "Features" },`);
     expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain("**Admin Subscribers page** (`/admin/subscribers`, scaffold-owned)");
   }
+});
+
+// #117: the sign-up checkbox (unticked, labelled, its answer sent as the consent header) and the Account page's Email preferences, at their own markers.
+test("--marketing adds the unticked sign-up checkbox and the Account page's Email preferences; without it both markers stay and nothing is added", async () => {
+  for (const inviteOnly of [true, false]) {
+    const { dir, run } = adminApp({ turnstile: true, marketing: true, inviteOnly });
+    await run();
+    const read = (f: string) => readFileSync(join(dir, f), "utf8");
+    const up = read("pages/sign-up.svelte");
+    for (const t of ['<input id="email-consent" name="emailConsent" type="checkbox" checked={form.data.emailConsent === "on"}', '<label for="email-consent">{SIGN_UP_CONSENT}</label>', 'emailConsent: "" }, { throwOnError: false })']) expect([inviteOnly, t, up.includes(t)]).toEqual([inviteOnly, t, true]);
+    expect(up.indexOf('id="email-consent"')).toBeLessThan(up.indexOf('type="submit"'));
+    expect(read("pages/sign-up.server.ts")).toContain('f["cf-turnstile-response"], { [CONSENT_HEADER]: f.emailConsent === "on" ? "yes" : "no" })');
+    const account = read("pages/settings.svelte");
+    for (const t of ["Email preferences", "Verify your email to manage email preferences.", '<label for="list-{list.name}">', 'role="status">Email preferences saved.']) expect([inviteOnly, t, account.includes(t)]).toEqual([inviteOnly, t, true]);
+    expect(account.indexOf("email-preferences-title")).toBeLessThan(account.indexOf("zero-stack:account-deletion")); // no --account-deletion here: its marker stays
+    expect(read("pages/settings.server.ts")).toContain("preferences: await emailPreferences(user)");
+    for (const m of ["sign-up-consent", "email-preferences"]) expect([up + account].join().includes(`zero-stack:${m}`)).toBe(false);
+  }
+  const { dir, run } = adminApp({});
+  await run();
+  expect(readFileSync(join(dir, "pages/sign-up.svelte"), "utf8")).toContain("<!-- zero-stack:sign-up-consent -->");
+  expect(readFileSync(join(dir, "pages/settings.svelte"), "utf8")).toContain("<!-- zero-stack:email-preferences -->");
+  for (const f of ["pages/sign-up.svelte", "pages/sign-up.server.ts", "pages/settings.svelte", "pages/settings.server.ts"]) expect([f, /emailConsent|CONSENT_|Email preferences/.test(readFileSync(join(dir, f), "utf8"))]).toEqual([f, false]);
 });
 
 test("--admin without --invite-only has onboarding but no invites", async () => {

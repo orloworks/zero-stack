@@ -9,6 +9,11 @@ export type ConsentState = "pending" | "confirmed" | "unsubscribed";
 // A stored state text as a state; anything else (no row, or text nobody here wrote) is null, which reads as no row.
 export const consentState = (v: string | undefined): ConsentState | null => (v === "pending" || v === "confirmed" || v === "unsubscribed" ? v : null);
 
+// The sign-up page's unticked checkbox (#117): the words it shows, which the consent row keeps, and the header its action sends to Better Auth with the
+// answer ("yes" when ticked). The user-create hook in auth.ts reads the header; on any other auth request it does nothing.
+export const SIGN_UP_CONSENT = "Send me product news by email. You can unsubscribe at any time.";
+export const CONSENT_HEADER = "x-email-consent";
+
 // One mailing list, as declared in src/app/lists.ts.
 export type ListDecl = { name: string; label: string; description: string };
 

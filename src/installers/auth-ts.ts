@@ -59,12 +59,20 @@ const DELETE_PASSWORD_HOOK = `  hooks: {
 // Gate on user creation: every sign-up path goes through it. No row is written and no mail is sent when it throws.
 // With --admin the list is the env secret OR the invites in the database (E10): every call site asks inviteAllowed (given the secret from defineAuth's env, as ADMIN_EMAILS is) instead of the bare matcher.
 const allowed = (db: boolean, email: string) => (db ? `(await inviteAllowed(${email}, env.SIGNUP_ALLOWLIST))` : `signupAllowed(env.SIGNUP_ALLOWLIST, ${email})`);
-const inviteOnlyUserCreate = (db: boolean) => `      create: {
-        before: async (user) => {
+const inviteOnlyBefore = (db: boolean) => `        before: async (user) => {
           if (!${allowed(db, "user.email")})
             throw new APIError("FORBIDDEN", { code: "SIGNUP_INVITE_ONLY", message: "Signups are invite-only right now." });
-        },
-      },`;
+        },`;
+// --marketing (#117): the sign-up page's tick, the header its action sets, asks for the ordinary confirmation mail. After the row is made, so a sign-up Better Auth
+// refuses (invite-only, an address that has an account) asks nothing; only on /sign-up/email, so the header on any other request (or user-creating path) does nothing.
+const SIGN_UP_CONSENT_AFTER = `        after: async (user, ctx) => {
+          if (ctx?.path === "/sign-up/email" && ctx.request && ctx.headers?.get(CONSENT_HEADER) === "yes") await joinAtSignUp(user.email, new URL(ctx.request.url).origin);
+        },`;
+// The one create key under databaseHooks.user: the invite gate before, the sign-up consent after.
+function userCreate(config: Config): string[] {
+  const parts = [config.inviteOnly && inviteOnlyBefore(!!config.admin), config.marketing && SIGN_UP_CONSENT_AFTER].filter(Boolean);
+  return parts.length ? [`      create: {\n${parts.join("\n")}\n      },`] : [];
+}
 
 // --admin (src/admin.ts, src/admin-guard.ts). Better Auth's admin plugin supplies the endpoints, bans and sessions; the guard refuses and audits (E1, E3).
 const BANNED_MESSAGE = "This account has been blocked. Contact the site owner.";
@@ -295,7 +303,7 @@ export function composeAuthTs(config: Config): string {
     // svelte: the one plugins and trustedOrigins keys come from the auth extension (below); react, vue and solid keep their file byte for byte.
     ...(svelte ? ["  plugins: app.plugins,", "  trustedOrigins: app.trustedOrigins,"] : zeroPlugins.length ? [`  plugins: [${zeroPlugins.join(", ")}],`] : []),
     ...databaseHooks({
-      user: [...(config.inviteOnly ? [inviteOnlyUserCreate(!!config.admin)] : []), ...(config.admin || (config.payments && config.accountDeletion) ? [userDelete(config)] : [])],
+      user: [...userCreate(config), ...(config.admin || (config.payments && config.accountDeletion) ? [userDelete(config)] : [])],
       session: config.admin ? [ADMIN_SESSION_CREATE] : [],
     }),
     ...userOption(config),
@@ -306,7 +314,7 @@ export function composeAuthTs(config: Config): string {
   const plugin = config.inviteOnly || config.admin; // the set-password plugin
   const ba = config.accountDeletion || plugin ? `${plugin ? 'import type { AuthContext } from "better-auth";\n' : ""}import { APIError, createAuthMiddleware${plugin ? ", getSessionFromCtx, isAPIError" : ""} } from "better-auth/api";\n` : "";
   return `import { defineAuth } from "void/auth";
-${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && config.inviteOnly ? 'import { inviteAllowed } from "./src/invites";\n' : plugin ? 'import { signupAllowed } from "./src/signup-allowlist";\n' : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.accountDeletion || config.admin ? 'import { deleteUserDataOrRefuse } from "./src/user-data";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
+${ba}${config.turnstile || config.admin ? `import { ${[config.admin && "admin", config.turnstile && "captcha"].filter(Boolean).join(", ")} } from "better-auth/plugins";\n` : ""}${config.email ? 'import { send } from "./src/mail";\n' : ""}${config.turnstile ? 'import { turnstileSecret } from "./src/turnstile-guard";\n' : ""}${config.admin ? 'import { isAdmin, recordAudit, redactAudit } from "./src/admin";\nimport { adminGuard } from "./src/admin-guard";\n' : ""}${config.admin && config.inviteOnly ? 'import { inviteAllowed } from "./src/invites";\n' : plugin ? 'import { signupAllowed } from "./src/signup-allowlist";\n' : ""}${del ? 'import { purgeUserFiles } from "./src/storage";\n' : ""}${config.marketing ? 'import { CONSENT_HEADER, joinAtSignUp } from "./src/consent";\nimport { removeSubscriberOrRefuse } from "./src/subscriber-removal";\n' : ""}${config.accountDeletion || config.admin ? 'import { deleteUserDataOrRefuse } from "./src/user-data";\n' : ""}${config.payments ? paymentsImports(!!(config.accountDeletion || config.admin)) : ""}${svelte ? EXTENSION_IMPORTS : ""}
 export default defineAuth(({ defaults${svelte || zeroPlugins.length ? ", env" : ""} }) => ${svelte ? `{
   const app = extendAuth([${zeroPlugins.join(", ")}], authExtension(env), defaults.trustedOrigins);
   return {` : "({"}
