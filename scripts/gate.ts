@@ -12,6 +12,7 @@ import { CREATE_VOID } from "../src/versions";
 import { adminChecks } from "./gate/checks/admin";
 import { allowlistChecks } from "./gate/checks/allowlist";
 import { authChecks, writeAuthFixtures } from "./gate/checks/auth";
+import { cronsChecks } from "./gate/checks/crons";
 import { firstDevChecks } from "./gate/checks/first-dev";
 import { formsChecks } from "./gate/checks/forms";
 import { guidedGate } from "./gate/checks/guided";
@@ -86,6 +87,7 @@ try {
     await paymentsChecks(ctx, { port });
     await marketingChecks(ctx); // its admin deletions add audit entries the admin checks count, and it restarts the dev server itself
     await statsChecks(ctx); // restarts the dev server itself, with its own admin list
+    await cronsChecks(ctx); // the cleanup jobs remove rows and files earlier modules left, so they run after every check that counts them
     await secretsChecks(ctx);
   }
 } catch (e) {
