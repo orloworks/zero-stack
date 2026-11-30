@@ -18,6 +18,7 @@ export const FEATURES = [
   { flag: "secrets", key: "secrets", label: "Infisical secrets", prompt: "Sync secrets with Infisical?", requires: "auth", value: "infisical" },
   { flag: "marketing", key: "marketing", label: "marketing mail", prompt: "Add marketing mail (lists, consent, unsubscribe)?", requires: ["admin", "turnstile"], frameworks: ["svelte"] },
   { flag: "stats", key: "stats", label: "stats", prompt: "Add stats (an Overview page in the admin area)?", requires: "admin", frameworks: ["svelte"] },
+  { flag: "deploy-workflow", key: "deployWorkflow", label: "GitHub deploy workflow", prompt: "Add a GitHub Actions workflow that deploys every push to main?", frameworks: ["svelte"] },
 ] as const satisfies readonly {
   flag: string; key: string; label: string; prompt: string; requires?: string | readonly string[]; frameworks?: readonly Framework[]; value?: string;
 }[];
@@ -41,7 +42,8 @@ export function parseFeature(f: Feature, raw: string | boolean | undefined): boo
 
 // Add-on keys are optional so hand-built configs (test fixtures) need not list them; validateFlags always sets every key.
 // Every feature that implies another, except shadcn (which implies Tailwind and stays required), however many keys its `requires` lists.
-type AddOnKey = (typeof FEATURES)[number] extends infer R ? (R extends { key: infer K; requires: infer Q } ? ([Q] extends ["tailwind"] ? never : K) : never) : never;
+// deployWorkflow implies nothing but is optional too: it came after the fixtures that list every required key.
+type AddOnKey = ((typeof FEATURES)[number] extends infer R ? (R extends { key: infer K; requires: infer Q } ? ([Q] extends ["tailwind"] ? never : K) : never) : never) | "deployWorkflow";
 export type Config = { name: string; framework: Framework } & Record<Exclude<FeatureKey, AddOnKey>, boolean> & Partial<Record<AddOnKey, boolean>>;
 export type FlagInput = Partial<Omit<Config, "framework">> & { name: string; framework?: string };
 

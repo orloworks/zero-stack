@@ -5,6 +5,7 @@ import { writeAgentFiles } from "./agent-files";
 import type { Config } from "./flags";
 import { installAdmin } from "./installers/admin";
 import { installAuth } from "./installers/auth";
+import { installDeployWorkflow } from "./installers/deploy-workflow";
 import { installLint } from "./installers/lint";
 import { installMarketing } from "./installers/marketing";
 import { installPayments } from "./installers/payments";
@@ -114,6 +115,7 @@ export async function scaffold(config: Config, targetDir: string, exec: Run = ru
     if (config.payments) installPayments(targetDir, config);
     if (config.marketing) installMarketing(targetDir); // after admin: it edits the admin schema line and declarations test
     if (config.stats) installStats(targetDir, config.name, config); // after admin: it edits the admin nav
+    if (config.deployWorkflow) installDeployWorkflow(targetDir, config);
     addAppScripts(targetDir, config);
     await exec([process.execPath, "install"], targetDir);
     // Leaves the auth migration generated, not applied to any database.

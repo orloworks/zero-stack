@@ -98,7 +98,7 @@ const PRE_RULE = "9f95c69e4c5a08c4cd3dc3c393642c1ebf3ca5821e659a14cdeff27f8c204f
 test("AGENTS.md differs from its pre-#173 text only by the rule and its blank line", () => {
   const dir = mkTmp("zs-handoff-");
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
-  writeAgentFiles(dir, cfg(ALL));
+  writeAgentFiles(dir, cfg({ ...ALL, deployWorkflow: false })); // #168 adds a step and a rule only with its flag, so this hash holds without it
   const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
   expect(text).toContain(`\n\n${FIRST_DEPLOY_RULE}\n`);
   expect(createHash("sha256").update(text.replace(`\n\n${FIRST_DEPLOY_RULE}`, "")).digest("hex")).toBe(PRE_RULE);

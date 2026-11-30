@@ -24,6 +24,7 @@ export const MATRIX: { name: string; args: string[] }[] = [
   { name: "svelte-payments", args: ["--framework", "svelte", "--auth", "--payments", "--account-deletion"] }, // deletion without --admin (#84)
   { name: "svelte-payments-admin", args: ["--framework", "svelte", "--auth", "--payments", "--admin"] }, // admin removal without self-service deletion (#84)
   { name: "svelte-guided", args: ["--framework", "svelte", "--guided"] }, // gate-only flag: guided init in a pseudo-terminal, "Set up now?" answered no (#174)
+  { name: "svelte-deploy-workflow", args: ["--framework", "svelte", "--deploy-workflow"] }, // the GitHub deploy workflow file and its setup step (#168)
   { name: "storage", args: ["--storage"] },
   { name: "svelte-secrets", args: ["--framework", "svelte", ...argv(FEATURE_LIST.find((f) => f.flag === "secrets")!)] },
   { name: "svelte-storage-deletion", args: ["--framework", "svelte", "--storage", "--account-deletion"] },

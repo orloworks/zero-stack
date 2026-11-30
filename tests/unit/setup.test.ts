@@ -71,9 +71,11 @@ test("the wizard exists when a human step applies, and has stages only for human
 });
 
 // Runs the wizard against fake `void`/`infisical` binaries. The fake `void secret list` reports the names in $LISTED.
-function wizardRun(c: ReturnType<typeof cfg>, input: string, listed: string, voidOnPath = true, putFails = "") {
+// opts.secret: the value the fake gh refuses to see in its argv; opts.linked: an Infisical link file; opts.ghFails: gh secret set exits 1.
+function wizardRun(c: ReturnType<typeof cfg>, input: string, listed: string, voidOnPath = true, putFails = "", opts: { secret?: string; linked?: boolean; ghFails?: boolean } = {}) {
   const dir = mkTmp("zs-wiz-");
   writeSetupFiles(dir, c);
+  if (opts.linked) writeFileSync(join(dir, ".infisical.yaml"), "x: 1\n");
   const bin = join(dir, "fakebin");
   mkdirSync(bin);
   const fake = [
@@ -82,6 +84,9 @@ function wizardRun(c: ReturnType<typeof cfg>, input: string, listed: string, voi
     // The real CLI stores `NAME=@/dev/stdin` literally; only `--file /dev/stdin` reads stdin, so the fake refuses anything else.
     '[ "$1 $2" = "secrets set" ] && case "$*" in *"--file /dev/stdin"*) cat > "$FAKE_LOG.inf"; exit 0;; *) exit 9;; esac',
     '[ "$1 $2" = "secret put" ] && [ -n "$PUT_FAILS" ] && exit 1',
+    // gh: the value must never be in argv (exit 7); `gh secret set NAME` reads it from stdin.
+    '[ -n "$SECRET_VALUE" ] && case "$*" in *"$SECRET_VALUE"*) exit 7;; esac',
+    '[ "$(basename "$0") $1 $2" = "gh secret set" ] && { [ -n "$GH_FAILS" ] && exit 1; cat > "$FAKE_LOG.gh"; echo "$3" >> "$FAKE_LOG.listed"; exit 0; }',
     '[ "$1 $2" = "secret put" ] && { cat > "$FAKE_LOG.stdin"; echo "$3" >> "$FAKE_LOG.listed"; exit 0; }',
     '[ "$1 $2" = "secret list" ] && { echo "$LISTED"; cat "$FAKE_LOG.listed" 2>/dev/null; exit 0; }',
     '[ "$1 $2" = "cloudflare status" ] && exit "${CF_STATUS:-0}"',
@@ -90,17 +95,17 @@ function wizardRun(c: ReturnType<typeof cfg>, input: string, listed: string, voi
   // `void` is a devDependency: the real one is in node_modules/.bin, not on PATH.
   const voidDir = voidOnPath ? bin : join(dir, "node_modules/.bin");
   mkdirSync(voidDir, { recursive: true });
-  for (const [d, n] of [[voidDir, "void"], [bin, "infisical"], [bin, "cf"]] as const) { writeFileSync(join(d, n), fake); chmodSync(join(d, n), 0o755); }
+  for (const [d, n] of [[voidDir, "void"], [bin, "infisical"], [bin, "cf"], [bin, "gh"]] as const) { writeFileSync(join(d, n), fake); chmodSync(join(d, n), 0o755); }
   // A browser opener that only logs: a test must never reach the real `open` (it opened the owner's browser once).
   for (const n of ["open", "xdg-open"]) { writeFileSync(join(bin, n), '#!/bin/sh\necho "$*" >> "$FAKE_LOG.open"\n'); chmodSync(join(bin, n), 0o755); }
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
   const r = Bun.spawnSync(["bash", join(dir, "scripts/setup-wizard.sh")], {
     cwd: dir, stdin: new TextEncoder().encode(input),
-    env: { ...process.env, SETUP_WIZARD_NO_OPEN: "1", PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, LISTED: listed, PUT_FAILS: putFails },
+    env: { ...process.env, SETUP_WIZARD_NO_OPEN: "1", PATH: `${bin}:${process.env.PATH}`, FAKE_LOG: log, LISTED: listed, PUT_FAILS: putFails, SECRET_VALUE: opts.secret ?? "", GH_FAILS: opts.ghFails ? "1" : "" },
   });
   const read = (f: string) => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
-  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString(), calls: read(log), stdin: read(log + ".stdin"), opened: read(log + ".open"), dir };
+  return { code: r.exitCode, out: r.stdout.toString() + r.stderr.toString(), calls: read(log), stdin: read(log + ".stdin"), gh: read(log + ".gh"), inf: read(log + ".inf"), opened: read(log + ".open"), dir };
 }
 
 test("the wizard never opens a browser", () => {
@@ -199,6 +204,21 @@ test("a value with a quote is refused and the run exits non-zero", () => {
   expect(r.calls).not.toContain("secret put");
 });
 
+// #199: the refusal pattern expanded `$#` (the argument count), so any value holding the digit 1 was refused. Runs the generated put_secret
+// against the stubbed `void`.
+test("put_secret stores a value with a 1 and a 2, and still refuses a quote, double quote, backslash, $ or #", () => {
+  const ok = wizardRun(cfg({ admin: true }), "a1b2@x10.com\n", "");
+  expect(ok.code).toBe(0);
+  expect(ok.stdin).toBe("a1b2@x10.com");
+  expect(ok.calls).toContain("secret put ADMIN_EMAILS");
+  for (const bad of ["a'b@x.com", 'a"b@x.com', "a\\b@x.com", "a$b@x.com", "a#b@x.com"]) {
+    const r = wizardRun(cfg({ admin: true }), `${bad}\n`, "");
+    expect(r.calls, bad).not.toContain("secret put");
+    expect(r.out, bad).toContain("has a quote, backslash");
+    expect(r.code, bad).toBe(1);
+  }
+}, 30_000);
+
 test("bash -n accepts the wizard for every flag set that has one", () => {
   for (const o of COMBOS) {
     const w = composeWizard(cfg(o));
@@ -237,7 +257,7 @@ function doctorRun(c: ReturnType<typeof cfg>, env: Record<string, string> = {}, 
     '[ "$1 $2" = "db status" ] && { echo "${DB_OUT:-1 migration}"; exit 0; }',
     "exit 0",
   ].join("\n");
-  for (const [d, n] of [[join(dir, "node_modules/.bin"), "void"], [bin, "infisical"], [bin, "cf"], [bin, "curl"]] as const) { writeFileSync(join(d, n), fake); chmodSync(join(d, n), 0o755); }
+  for (const [d, n] of [[join(dir, "node_modules/.bin"), "void"], [bin, "infisical"], [bin, "cf"], [bin, "curl"], [bin, "gh"]] as const) { writeFileSync(join(d, n), fake); chmodSync(join(d, n), 0o755); }
   const log = join(dir, "calls.log");
   writeFileSync(log, "");
   const r = Bun.spawnSync(["/bin/bash", join(dir, "scripts/doctor.sh")], {
@@ -448,6 +468,64 @@ test("payments: the Stripe production step lists Stripe's billing notice setting
   expect(step.why).toContain("`bun run doctor` cannot check them");
   expect(Bun.spawnSync(["bash", "-n"], { stdin: new TextEncoder().encode(composeWizard(c)!) }).exitCode).toBe(0);
 });
+
+// #168: the Cloudflare token the deploy workflow reads is one human stage after the first deploy, stored in GitHub from stdin.
+const TOKEN = "cf-token-sentinel-0123456789";
+test("deploy-token: a human step after the deploy, in stepsFor only with --deploy-workflow", () => {
+  const ids = (o: object) => stepsFor(cfg(o)).map((s) => s.id);
+  for (const o of COMBOS.filter((o) => !("deployWorkflow" in o) && o !== ALL)) expect(ids(o)).not.toContain("deploy-token");
+  const on = ids({ deployWorkflow: true });
+  expect(on.indexOf("deploy-token")).toBeGreaterThan(on.indexOf("deploy"));
+  const step = STEPS.find((s) => s.id === "deploy-token")!;
+  expect([step.who, step.capture, step.captureTo]).toEqual(["human", "CLOUDFLARE_API_TOKEN", "github"]);
+  // Without the flag nothing GitHub-shaped reaches the wizard, doctor or AGENTS.md.
+  for (const o of [{}, { admin: true, secrets: true }, { turnstile: true }]) {
+    const out = (composeWizard(cfg(o)) ?? "") + composeDoctor(cfg(o)) + composeSetupSection(cfg(o));
+    for (const w of ["gh secret", "CLOUDFLARE_API_TOKEN", "push to main"]) expect(out, w).not.toContain(w);
+  }
+  expect(composeSetupSection(cfg({ deployWorkflow: true }))).toContain("Every deploy after the first goes through `.github/workflows/void-deploy.yml` on a push to main");
+});
+
+test("deploy-token: the wizard writes the GitHub secret from stdin; a stubbed gh fails if the value is in argv", () => {
+  const r = wizardRun(cfg({ deployWorkflow: true }), `${TOKEN}\n`, "", true, "", { secret: TOKEN });
+  expect(r.code).toBe(0);
+  expect(r.calls).toContain("secret set CLOUDFLARE_API_TOKEN");
+  expect(r.calls).not.toContain(TOKEN);
+  expect(r.out).not.toContain(TOKEN);
+  expect(r.gh).toBe(TOKEN);
+  expect(r.calls).not.toContain("secret put CLOUDFLARE_API_TOKEN"); // never the Worker
+  // The stub's own argv guard works: it fails a call that carries the value.
+  const stub = Bun.spawnSync([join(r.dir, "fakebin/gh"), "secret", "set", "X", "--body", TOKEN], { env: { ...process.env, FAKE_LOG: join(r.dir, "calls.log"), SECRET_VALUE: TOKEN } });
+  expect(stub.exitCode).toBe(7);
+});
+
+test("deploy-token: with --secrets and a linked folder, the token also goes to Infisical prod through stdin", () => {
+  const c = cfg({ deployWorkflow: true, secrets: true });
+  const r = wizardRun(c, `${TOKEN}\n`, "", true, "", { secret: TOKEN, linked: true });
+  expect(r.code).toBe(0);
+  expect(r.gh).toBe(TOKEN);
+  expect(r.inf).toBe(`CLOUDFLARE_API_TOKEN=${TOKEN}\n`);
+  expect(r.calls).not.toContain(TOKEN);
+});
+
+test("deploy-token: a failed gh secret set is reported, not fatal, and the stage stays to do", () => {
+  const r = wizardRun(cfg({ deployWorkflow: true }), `${TOKEN}\n`, "", true, "", { secret: TOKEN, ghFails: true });
+  expect(r.code).toBe(1);
+  expect(r.out).toContain("gh secret set CLOUDFLARE_API_TOKEN failed");
+  expect(r.out).not.toContain(TOKEN);
+});
+
+test("deploy-token: doctor checks the secret's name only, through gh secret list", () => {
+  const c = cfg({ deployWorkflow: true });
+  const step = STEPS.find((s) => s.id === "deploy-token")!;
+  expect(step.verify).toStartWith("gh secret list | grep");
+  const n = stepsFor(c).findIndex((s) => s.id === "deploy-token") + 1;
+  const row = (listed: string) => doctorRun(c, {}, listed).rows.find((l) => l.endsWith(`${n}. ${step.title}`))!;
+  expect(row("CLOUDFLARE_API_TOKEN\t2026-11-29T00:00:00Z")).toStartWith("PASS");
+  expect(row("CLOUDFLARE_API_TOKEN")).toStartWith("PASS");
+  for (const l of ["", "CLOUDFLARE_API_TOKEN_OLD\t2026-11-29T00:00:00Z", "OTHER"]) expect(row(l), l).toStartWith("FAIL");
+  expect(doctorRun(c).calls).toContain("gh secret list");
+}, 30_000);
 
 test("payments: the billing notice lines never appear without --payments", () => {
   for (const c of [cfg(), cfg({ auth: true }), cfg({ admin: true }), cfg({ framework: "react" })]) {

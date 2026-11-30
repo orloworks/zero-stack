@@ -155,6 +155,7 @@ lists `routes/` modules but none under `routes/api/test/`. React, vue and solid 
 | `--payments` | bool | Svelte only, implies `--auth`. Stripe subscriptions through Better Auth's Stripe plugin (spec #81), see below |
 | `--marketing` | bool | Svelte only, implies `--admin` and `--turnstile` (so `--email` and `--auth`). Mailing lists: join, confirm, leave, and deletion with the account, see below. No marketing mail is sent yet (spec #109, ticket #113) |
 | `--stats` | bool | Svelte only, implies `--admin` (so `--email` and `--auth`). An admin Overview page with the app's counts, read through one stats module, see below (spec #188, ticket #189) |
+| `--deploy-workflow` | bool | Svelte only. A GitHub Actions deploy workflow (Void's `void init --github` output at the pin) triggered only by a push to main and `workflow_dispatch`, with `bun run verify` before the deploy step in the same job; its token is the human setup step `deploy-token`, after the first deploy (#168) |
 | `--storage` | bool | Any framework, implies `--auth`. R2 per-user file routes and helper |
 | `--secrets` | `infisical` (the only value) | Any framework, implies `--auth`. `secrets:pull` / `secrets:push` against Infisical `dev`, see below |
 | `--yes` | bool | No prompts, even in a terminal: the same run as without one (the directory is then required) |

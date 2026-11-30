@@ -18,9 +18,11 @@ export type Step = {
   action: string | ((c: Config) => string);
   verify: string;
   covers?: string[];
-  click?: string[];
+  click?: string[] | ((c: Config) => string[]);
   exec?: string;
   capture?: string;
+  // Where the captured value goes: the Worker (`void secret put`, the default) or a GitHub Actions secret (`gh secret set`, from stdin).
+  captureTo?: "github";
   // Guided init runs this command itself, after the Cloudflare sign-in and before the wizard (it is not `exec`, which doctor reads as a sign-in).
   beforeWizard?: string;
   // Cannot be proven by a command: the wizard never skips it and does not check it afterwards (the human confirms).
@@ -151,6 +153,7 @@ export const STEPS: Step[] = [
     why: "Void creates `BETTER_AUTH_SECRET` on deploy if it is missing and reuses it later, so there is nothing to enter. `BETTER_AUTH_URL` is a local `.env` value only: Void sets the auth base URL and trusted origin from the request origin, so nothing sets or needs it in production.",
     action: "Nothing to run; confirm after the deploy", verify: `${SECRET_LIST} BETTER_AUTH_SECRET`, covers: ["BETTER_AUTH_SECRET", "BETTER_AUTH_URL"],
   },
+
   {
     id: "storage-bucket", on: (c) => !!c.storage, title: "Confirm the R2 bucket", who: "agent",
     why: "Void sees `void/storage` in the code and provisions the bucket on deploy, named `<app-name>-storage`; there is no separate step.",
@@ -166,16 +169,37 @@ export const STEPS: Step[] = [
     why: "Void sets up routing and sending records when the zone is on Cloudflare. A dashboard checklist can still list a step, and records at an outside registrar are yours to add.",
     action: "In the signed-in browser, open Email, then Settings, then Subdomains, and confirm every item is verified", verify: EMAIL_STATUS,
   },
+  {
+    // Last: after the first deploy (it stays local, FIRST_DEPLOY_RULE) and the local `void email setup` that `--require-email` needs; the workflow
+    // then runs every later one. Scopes: void docs integrations/cloudflare.md "Deploying from CI".
+    id: "deploy-token", on: (c) => !!c.deployWorkflow, title: "Store the Cloudflare deploy token in GitHub", who: "human",
+    why: "`.github/workflows/void-deploy.yml` deploys every push to main once `bun run verify` passes, and reads this token from the GitHub Actions secret `CLOUDFLARE_API_TOKEN`. Until it is stored, every run fails at the deploy step. Needs `gh auth login` and this app pushed to its GitHub repository. `bun run doctor` checks the secret's name only.",
+    action: "In the Cloudflare dashboard, then `gh secret set CLOUDFLARE_API_TOKEN` (masked prompt), or run the wizard", capture: "CLOUDFLARE_API_TOKEN", captureTo: "github",
+    click: (c) => [
+      "Cloudflare dashboard, My Profile, API Tokens, Create Token, Create Custom Token, limited to this app's account only.",
+      "Workers: Editor (the Worker exists after the first deploy; Admin only if this token will create it).",
+      "Access to the resources the deploy reads or provisions: D1 (the database and its migrations)" + (c.storage ? ", R2 (the `<app-name>-storage` bucket)" : "") + ".",
+      ...(c.email ? ["Zone Read and Email Sending Edit. Run `void email setup --platform cloudflare` locally first and commit `void.lock.json`: the workflow deploys with `--require-email`."] : []),
+      "Workers Routes Write for each zone with a route or Custom Domain, if you add one.",
+      ...(c.turnstile ? ["The workflow also needs the public Turnstile site key as a repository variable, and refuses to deploy without it: `gh variable set VITE_TURNSTILE_SITE_KEY` (not a secret)."] : []),
+      "Copy the token and paste it here: it goes to GitHub from stdin, never as an argument.",
+    ],
+    verify: "gh secret list | grep -Eq '^CLOUDFLARE_API_TOKEN([[:space:]]|$)'", covers: ["CLOUDFLARE_API_TOKEN"],
+  },
 ];
 
 // The one wording of what an agent may deploy (owner, 2026-11-28): AGENTS.md and the agent handoff both print it verbatim.
 export const FIRST_DEPLOY_RULE =
   "First deploy: an agent may run the first deploy of this brand-new app, with no users yet, to the owner's own Cloudflare account. Every later deploy, live Stripe, real sends and custom domains stay with the owner.";
 
+// --deploy-workflow: printed after FIRST_DEPLOY_RULE in AGENTS.md.
+export const WORKFLOW_RULE = "Every deploy after the first goes through `.github/workflows/void-deploy.yml` on a push to main (or a manual run), after `bun run verify` passes; an agent never runs `void deploy` again.";
+
 export const stepsFor = (c: Config): Step[] => STEPS.filter((s) => s.on(c));
 const hasHuman = (c: Config) => stepsFor(c).some((s) => s.who === "human");
 const cell = (s: string) => s.replace(/\|/g, "\\|");
 const act = (s: Step, c: Config) => (typeof s.action === "function" ? s.action(c) : s.action);
+const clicks = (s: Step, c: Config) => (typeof s.click === "function" ? s.click(c) : (s.click ?? []));
 const code = (s: string) => "`" + s + "`";
 const ver = (s: Step) => code(s.verify);
 
@@ -186,7 +210,7 @@ export function composeSetupSection(c: Config): string {
 
 From scaffold to production, in order. Why each step is needed: \`docs/setup.md\`. Run \`bun run doctor\` to see what is left; it prints names and PASS/FAIL only, and you may run it.${hasHuman(c) ? " Human-only steps go through \`scripts/setup-wizard.sh\` (the human runs it with \`!\`); it is re-runnable and skips what is done. Do step 2 (connect) before it: its secret stages need a saved platform. Never ask for, read or print a secret value." : ""}
 
-${FIRST_DEPLOY_RULE}
+${FIRST_DEPLOY_RULE}${c.deployWorkflow ? ` ${WORKFLOW_RULE}` : ""}
 
 | # | Step | Who | Action | Verify (exit 0 when done) |
 | - | ---- | --- | ------ | ------------------------- |
@@ -197,7 +221,7 @@ ${rows.join("\n")}\n`;
 export function composeSetupDoc(c: Config): string {
   const body = stepsFor(c).map((s, i) => {
     const lines = [`## ${i + 1}. ${s.title}`, "", `Who: ${WHO[s.who]}`, "", s.why, "", `Do: ${act(s, c)}`];
-    if (s.click?.length) lines.push("", ...s.click.map((l) => `- ${l}`));
+    if (clicks(s, c).length) lines.push("", ...clicks(s, c).map((l) => `- ${l}`));
     lines.push("", `Verify (exit 0 when done): ${ver(s)}`);
     return lines.join("\n");
   });
@@ -243,10 +267,18 @@ put_secret() {
   local v
   read -rs -p "  Value for $1 (hidden): " v || true
   printf '\\n'
-  if [[ -z "$v" || "$v" == *[\\'\\"\\\\$#]* ]]; then warn "empty, or has a quote, backslash, \\$ or #: skipped"; return; fi
-__INFISICAL__  printf '%s' "$v" | void secret put "$1" >/dev/null 2>&1 || { warn "void secret put $1 failed (is the app connected? see the Cloudflare connect step)"; return; }
-  say "stored $1 (\${#v} characters)"
+  if [[ -z "$v" || "$v" == *[\\'\\"\\\\\\$#]* ]]; then warn "empty, or has a quote, backslash, \\$ or #: skipped"; return; fi
+__INFISICAL____STORE__  say "stored $1 (\${#v} characters)"
 }
+`;
+
+const VOID_PUT = `  printf '%s' "$v" | void secret put "$1" >/dev/null 2>&1 || { warn "void secret put $1 failed (is the app connected? see the Cloudflare connect step)"; return; }
+`;
+// Only in an app with a GitHub capture, so every other wizard is unchanged. gh reads the value from stdin; it never reaches argv.
+const GITHUB_OR_VOID = `  if [[ "\${2:-}" == github ]]; then
+    printf '%s' "$v" | gh secret set "$1" >/dev/null 2>&1 || { warn "gh secret set $1 failed (is gh signed in, in this app's GitHub repository?)"; return; }
+  else
+  ${VOID_PUT}  fi
 `;
 
 const INFISICAL = `  if [[ -f .infisical.yaml || -f .infisical.json ]]; then
@@ -261,14 +293,14 @@ export function composeWizard(c: Config): string | null {
   const stages = human.map((s) => {
     const t = sq(s.title);
     const verify = sq(s.verify);
-    const body = [`say ${sq(s.why)}`, ...(s.click ?? []).map((l) => `say ${sq(l)}`)];
-    if (s.capture) body.push(`put_secret ${s.capture}`);
+    const body = [`say ${sq(s.why)}`, ...clicks(s, c).map((l) => `say ${sq(l)}`)];
+    if (s.capture) body.push(`put_secret ${s.capture}${s.captureTo ? ` ${s.captureTo}` : ""}`);
     else body.push(`${s.exec} || warn "exited non-zero"`);
     return `  if todo ${t} ${verify}; then\n${body.map((l) => `    ${l}`).join("\n")}\n    check ${verify} ${t}\n  fi`;
   });
   return `#!/usr/bin/env bash
 # Human-only setup steps (generated; the list is docs/setup.md). Re-run any time: a done step is skipped. Never prints what you type.
-${LIB.replace("__TOTAL__", String(human.length)).replace("__INFISICAL__", c.secrets ? INFISICAL : "")}
+${LIB.replace("__TOTAL__", String(human.length)).replace("__INFISICAL__", c.secrets ? INFISICAL : "").replace("__STORE__", human.some((s) => s.captureTo) ? GITHUB_OR_VOID : VOID_PUT)}
 run_wizard() {
 ${stages.join("\n")}
   if (( \${#TODO[@]} )); then printf '\\nStill to do:\\n'; printf '  - %s\\n' "\${TODO[@]}"; exit 1; fi
