@@ -9,7 +9,7 @@ vi.mock("void/auth", () => ({
 }));
 vi.mock("void/env", () => ({ env: { ADMIN_EMAILS: "boss@example.com, @team.test" } }));
 
-const { adminAccess, auditRow, isAdmin, notFound, requireAdmin } = await import("../src/admin");
+const { adminAccess, auditRow, isAdmin, notFound, requireAdmin, requireSameOrigin } = await import("../src/admin");
 
 it("an admin is a verified user on the list: an exact email or a whole domain, any case", () => {
   const list = "boss@example.com, @team.test";
@@ -53,4 +53,13 @@ it("auditRow lower-cases emails, defaults the optional parts to null and leaves 
   expect(row.id).toMatch(/^[0-9a-f-]{36}$/);
   const del = auditRow({ actor: { id: "a1", email: "boss@example.com" }, verb: "delete-user", target: null, detail: "deleted user u1" }, now);
   expect(del).toMatchObject({ targetUserId: null, targetEmail: null, detail: "deleted user u1", oldValue: null, newValue: null });
+});
+
+// requireSameOrigin(): the app's own origin, or one the route lists; a missing or other Origin is 403.
+it("requireSameOrigin accepts only the app's origin or a listed one, and returns it", () => {
+  const ctx = (origin?: string) => ({ req: { url: "http://app.test/x", header: (n: string) => (n === "origin" ? origin : undefined) } });
+  expect(requireSameOrigin(ctx("http://app.test"))).toBe("http://app.test");
+  expect(requireSameOrigin(ctx("https://www.acme.test"), ["https://www.acme.test"])).toBe("https://www.acme.test");
+  for (const o of [undefined, "", "null", "https://evil.example", "https://www.acme.test/", "https://WWW.acme.test"])
+    expect(() => requireSameOrigin(ctx(o), ["https://www.acme.test"])).toThrow("Forbidden");
 });

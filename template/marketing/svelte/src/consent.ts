@@ -39,7 +39,7 @@ export function normalizeEmail(raw: unknown): string | null {
 const tokenOf = (raw: unknown): string | null => (typeof raw === "string" && raw.length > 0 && raw.length <= 200 ? raw : null);
 const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
 
-type Ask = { origin: string; page: string; source?: "form" | "admin" }; // the app's own origin (for the link), the page the person was asked on, and how (default the form)
+type Ask = { origin: string; page: string; source?: "form" | "site" | "admin" }; // the app's own origin (for the link), the page (or other site) the person was asked on, and how (default the form)
 type Store = Awaited<ReturnType<typeof store>>;
 type Audit = ReturnType<typeof auditRow>;
 // Why a request mailed or did not: the admin page says it; the public form never does.

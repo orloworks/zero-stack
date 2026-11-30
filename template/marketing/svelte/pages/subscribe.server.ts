@@ -16,7 +16,7 @@ export const actions = {
   // Public: no account needed. The Turnstile check, then the same answer for every address (src/list-requests.ts).
   subscribe: defineHandler(async (c) => {
     requireSameOrigin(c);
-    outcome.set(c, await subscribeRequest(c, await fields(c)));
+    outcome.set(c, await subscribeRequest(c, await fields(c), new URL(c.req.url).origin));
   }),
 };
 

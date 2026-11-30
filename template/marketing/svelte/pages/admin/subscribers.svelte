@@ -19,7 +19,7 @@
   const pending = (s: { status: string }) => s.status === "pending";
 
   const label = (name: string) => lists.find((l) => l.name === name)?.label ?? name;
-  const sourceOf = (s: string) => (s === "form" ? "the subscribe form" : s === "admin" ? "an admin" : s);
+  const sourceOf = (s: string) => (s === "form" ? "the subscribe form" : s === "site" ? "the form on another site" : s === "admin" ? "an admin" : s);
   const STATES = [["pending", "Pending"], ["confirmed", "Confirmed"], ["unsubscribed", "Unsubscribed"]] as const;
   const stateOf = (s: string) => STATES.find(([v]) => v === s)?.[1] ?? s;
   const when = (d: Date) => d.toISOString().slice(0, 16).replace("T", " ");

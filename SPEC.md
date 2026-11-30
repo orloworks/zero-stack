@@ -493,11 +493,11 @@ finishing. No wrangler files, ever (Void migrates a root `wrangler.jsonc` itself
 
 The tracer for marketing mail: a person with no account joins a list, confirms from their inbox, and leaves again, and deleting an account takes its subscriber with it.
 **No marketing mail is sent**: the only mail is the one plain-text confirmation, through the transactional sender (`send()` in `src/mail.ts`, which stays for sign-in mail
-and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates, campaigns, the Account page tick, the sign-up checkbox and posting the form
-from another site are later tickets. The admin Subscribers page is #114 (below).
+and this). Marketing mail never goes through it (ADR 0004). The marketing sender, templates, campaigns, the Account page tick and the sign-up checkbox
+are later tickets. The admin Subscribers page is #114 and the form on another site #115 (below).
 
 - **Lists** are declared in `src/app/lists.ts` (app-owned, data only; type-only imports): `LISTS`, each `{ name, label, description }`, shipping `newsletter`. `src/consent.ts` (scaffold-owned) imports and
-  re-exports it. The declarations test checks the file (unique, lower-case names; a label and a description). Rows for an undeclared list are ignored.
+  re-exports it. It also declares `FORM_ORIGINS` (`ReadonlyArray<string>`, empty by default, last in the file): the other sites allowed to post the subscribe form (#115). The declarations test checks the file (unique, lower-case names; a label and a description; each origin unique and exactly an origin, scheme `http` or `https` and host, no path). Rows for an undeclared list are ignored.
 - **Records** (`db/schema/marketing.ts`, re-exported from `db/schema.ts`; migration from `void db generate`). `subscriber`: one row per address, lower case, unique, a random 256-bit
   unsubscribe token (unique, never expires, not signed), created time, and the time the last confirmation mail to it was requested (the per-address throttle); no user id. `mail_ceiling`: one row per clock hour with the count of confirmation mails sent in it. `consent`: one row per subscriber and list (primary key), the current state only (`pending`, `confirmed`,
   `unsubscribed`), source, page, the exact wording shown (`label: description`), requested, confirmed and withdrawn times, how it was withdrawn (`link`, `one-click` or `admin`), a random confirm
@@ -507,9 +507,8 @@ from another site are later tickets. The admin Subscribers page is #114 (below).
   The rules are pure, with no database or clock, in `src/lib/consent-core.ts`: `nextConsent(state, event, facts)` and `mayReceive(state)`. Only a Confirm press with a valid token, or a
   verified user's own choice (an event the core defines and tests; no page uses it yet), reaches `confirmed`; a request for a confirmed address changes and mails nothing; only `confirmed` may
   receive. Invariant, in the module and tested: every way of adding an address needs a confirmation from that inbox before any marketing mail goes to it.
-- **Joining.** `pages/subscribe.svelte` posts to `POST /api/lists/subscribe` (a route handler, same origin required: a missing or foreign Origin is 403; the other-site form is a later
-  ticket). The server checks the Turnstile token itself (`src/turnstile-verify.ts`: header `x-captcha-response` or the form field `cf-turnstile-response`; an empty token is refused before Cloudflare is
-  called, because the test secret passes anything; no secret, a network error or anything but `success: true` fails closed). After the Turnstile and input checks the answer is always an immediate 200 "Check your inbox to confirm"
+- **Joining.** `pages/subscribe.svelte` posts to `POST /api/lists/subscribe` (a route handler: the app's own origin or one in `FORM_ORIGINS`; a missing or other Origin is 403, through `requireSameOrigin(c, also)`). The server checks the Turnstile token itself (`src/turnstile-verify.ts`: header `x-captcha-response` or the form field `cf-turnstile-response`; an empty token is refused before Cloudflare is
+  called, because the test secret passes anything; no secret, a network error, anything but `success: true`, or a reported `hostname` other than the posting origin's fails closed; only the always-pass test secret, which reports `example.com` for every token and is refused off localhost, may report that host). After the Turnstile and input checks the answer is always an immediate 200 "Check your inbox to confirm"
   for any address (400 for a bad address, an unknown list or a failed check); the claim and the mail run after the response (`waitUntil`, through `src/lib/after-response.ts`), so neither the status nor the timing depends on who is
   subscribed, and a send failure is logged, not answered. The address (lower-cased; no `<>,;"`) gets one mail per ten minutes whichever list it is for, and the app at most 100 an hour. Both are claimed with conditional
   writes before mailing, in this order: `subscriber.last_mail_at`, then a slot in `mail_ceiling` (a counter per clock hour, so the ceiling counts real sends, and a hit is logged), then the consent row; a claim that fails gives back
@@ -535,6 +534,17 @@ from another site are later tickets. The admin Subscribers page is #114 (below).
   same; this list leaves the other alone and everything covers all; "Subscribe again" mails and does not confirm; both deletion paths remove the subscriber and consent rows, and with an aborting
   trigger on `subscriber` (added and dropped by the gate) the account is not deleted; an unverified account's deletion leaves the address's confirmed subscription alone. With `--payments` the payments checks also prove that failing removal leaves the subscription uncancelled and the
   files intact. `svelte-upgrade-marketing` edits the lists file and upgrades with no conflict.
+- **Form on another site** (#115). The same `POST /api/lists/subscribe` serves a plain HTML form pasted on the owner's other site (the snippet in the generated `AGENTS.md`, Marketing mail:
+  Cloudflare's Turnstile script tag, a `cf-turnstile` widget with the public site key, a form posting `email` and a hidden `list`). A form post (any body but JSON) answers 303 to the app's own fixed
+  page `/check-inbox` (`pages/check-inbox.svelte` and `.server.ts`, app-owned) for every address; no query or body parameter changes the location, and a refusal is 400 with the reason as text. A JSON call
+  keeps the JSON answer. No `Access-Control-*` header is ever sent: the plain form needs none, and a script on another site gets no readable answer. The consent row records source `site` and the
+  posting origin as its page (the admin page shows "the form on another site"), and the address gets the ordinary confirmation mail. Setup step `turnstile-other-site` (agent, after
+  `turnstile-widget`, only with `--marketing`): add each declared origin's hostname to the widget (`cf turnstile widgets update <site key> ... --domains`, which replaces the list); its verify
+  reads `FORM_ORIGINS` from `src/app/lists.ts`, fails while none is declared, and otherwise needs every hostname as a whole token in `cf turnstile widgets list`. Generated tests: `tests/request-helpers.test.ts`
+  (an empty token refused without calling Cloudflare, a token solved on a hostname not allowed refused), `tests/admin.test.ts` (`requireSameOrigin` with listed origins) and the origins cases in
+  `tests/declarations.test.ts`. Gate: the marketing module's last step reads the snippet from `AGENTS.md`, restarts the dev server with one origin declared, and posts the snippet's fields
+  form-encoded: from the listed origin 303 to `/check-inbox` with one mail and source `site`; an unlisted, look-alike or missing Origin 403 and no token 400 with nothing written or mailed;
+  `next`, `redirect` and `return` in the query or the body change nothing; no response or preflight carries an `Access-Control-*` header. The same-origin page form is the forms module's.
 - **Admin Subscribers page** (#114; `pages/admin/subscribers.svelte` and `.server.ts`, `routes/api/admin/subscribers/export.ts`, all scaffold-owned; the admin layout, app-owned, gains
   "Subscribers" after Invites, or after Users without `--invite-only`, by an anchored edit). Search by email (any case; `%` and `_` are literal), filter by list and state, 50 a page, newest request first;
   each row shows the list and state, the source and page, the wording shown, and the requested, confirmed and withdrawn times. **Add** (one address and one list) is a request through the same
