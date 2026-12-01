@@ -8,7 +8,8 @@ import { clackUi, fillPrompts, setupUi } from "./prompts";
 import { preflight, scaffold } from "./pipeline";
 import { upgrade } from "./upgrade";
 
-const USAGE = `Usage: create-zero-stack <directory> [--framework react|vue|svelte|solid] ${FEATURE_LIST.map((f) => `[${argv(f).join(" ")}]`).join(" ")} [--yes]`;
+const USAGE = `Usage: create-zero-stack <directory> [--framework react|vue|svelte|solid] ${FEATURE_LIST.map((f) => `[${argv(f).join(" ")}]`).join(" ")} [--yes]
+       create-zero-stack upgrade [--add <add-on>]...   in a svelte app: move it to this version; --add also turns on ${FEATURE_LIST.map((f) => f.flag).join(", ")}`;
 
 try {
   // Before parsing and the Node preflight: --help must work anywhere, and parseArgs would reject it as unknown.
@@ -21,15 +22,18 @@ try {
     options: {
       framework: { type: "string" },
       yes: { type: "boolean" },
+      add: { type: "string", multiple: true },
       ...Object.fromEntries(FEATURE_LIST.map((f) => [f.flag, { type: f.value ? ("string" as const) : ("boolean" as const) }])),
     },
   });
   if (positionals.length > 1) throw new Error(USAGE);
   preflight();
   if (positionals[0] === "upgrade") {
-    if (Object.keys(values).length) throw new Error("upgrade takes no arguments: run `bunx github:orloworks/zero-stack#v<new> upgrade` in the app.");
-    process.exit(await upgrade(process.cwd()));
+    const { add, ...rest } = values;
+    if (Object.keys(rest).length) throw new Error("upgrade takes only --add <add-on>: run `bunx github:orloworks/zero-stack#v<new> upgrade [--add payments]` in the app.");
+    process.exit(await upgrade(process.cwd(), console.log, undefined, add));
   }
+  if (values.add) throw new Error("--add works only with upgrade, in an existing app: `upgrade --add payments`. For a new app, pass the flag itself (--payments).");
   // --yes: never prompt, even in a terminal (the same run as without one).
   const interactive = !!process.stdin.isTTY && !!process.stdout.isTTY && !values.yes;
   if (!positionals.length && !interactive) throw new Error(USAGE);

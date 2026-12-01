@@ -1,6 +1,6 @@
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { type Config, validateFlags } from "./flags";
+import { type Config, FEATURE_LIST, validateFlags } from "./flags";
 import { type BaseCopy, badPath, bytesOf, FORMAT_VERSION, type Manifest, RECORD_DIR, UPGRADE_TMP } from "./manifest";
 import { type Run, run, scaffold } from "./pipeline";
 import { onTerminate } from "./children";
@@ -92,8 +92,12 @@ const readRecord = (dir: string): { manifest: Manifest; base: BaseCopy } | null 
   return existsSync(m) && existsSync(b) ? { manifest: JSON.parse(readFileSync(m, "utf8")), base: JSON.parse(readFileSync(b, "utf8")) } : null;
 };
 
+// The key names in an env file (none when there is no file). Names only: a value is never read into the report.
+const envKeys = (file: string) => (existsSync(file) ? [...readFileSync(file, "utf8").matchAll(/^([A-Za-z_][A-Za-z0-9_]*)=/gm)].map((m) => m[1]!) : []);
+
 // Upgrades the app in `dir` to the running version; returns the exit code (1 when a conflict is left). Refusals throw before anything changes.
-export async function upgrade(dir: string, log: (line: string) => void = console.log, scaffoldNext: (config: Config, target: string) => Promise<void> = (c, t) => scaffold(c, t, nestedRun)): Promise<number> {
+// `add` (#162): add-on flag names, as in FEATURE_LIST, turned on over the recorded configuration; the merge is the same.
+export async function upgrade(dir: string, log: (line: string) => void = console.log, scaffoldNext: (config: Config, target: string) => Promise<void> = (c, t) => scaffold(c, t, nestedRun), add: string[] = []): Promise<number> {
   const root = realpathSync(dir);
   // A linked record folder would send the record, and the folder's removal, somewhere else.
   for (const p of [RECORD_DIR, UPGRADE_TMP, `${RECORD_DIR}/manifest.json`, `${RECORD_DIR}/base.json`]) if (isLink(join(dir, p))) throw new Error(`${p} is a symbolic link: replace it with a real folder first.`);
@@ -107,7 +111,14 @@ export async function upgrade(dir: string, log: (line: string) => void = console
   if (git(dir, ["config", "core.autocrlf"]).stdout.toString().trim() === "true") throw new Error("core.autocrlf is true, so every file differs from its recorded LF copy: run `git config core.autocrlf false` for this app first.");
   refuseBad(Object.keys(old.base)); // before the temporary scaffold exists
   const tmp = join(dir, UPGRADE_TMP);
-  const { config } = validateFlags(old.manifest.config); // a hand-edited manifest still gets the name and flag rules
+  const adding = [...new Set(add)].map((flag) => {
+    const f = FEATURE_LIST.find((x) => x.flag === flag);
+    if (!f) throw new Error(`--add ${flag}: no such add-on. Choose from: ${FEATURE_LIST.map((x) => x.flag).join(", ")}.`);
+    return f;
+  });
+  // A hand-edited manifest still gets the name and flag rules; an added flag brings the flags it implies and is checked against the framework.
+  const { config, notes } = validateFlags({ ...old.manifest.config, ...Object.fromEntries(adding.map((f) => [f.key, true])) });
+  const added = adding.filter((f) => !old.manifest.config[f.key]);
   const fresh = join(tmp, config.name);
   const clean = () => rmSync(tmp, { recursive: true, force: true });
   clean(); // a leftover from a killed run
@@ -115,12 +126,15 @@ export async function upgrade(dir: string, log: (line: string) => void = console
   let plans: Plan[];
   let recordChanged = false;
   let next: { manifest: Manifest; base: BaseCopy };
+  let lacking: string[];
   try {
     mkdirSync(tmp, { recursive: true });
     await scaffoldNext(config, fresh);
     const made = readRecord(fresh);
     if (!made) throw new Error(`the new version wrote no ${RECORD_DIR}/ record`);
     next = made;
+    const have = new Set(envKeys(join(dir, ".env")));
+    lacking = envKeys(join(fresh, ".env")).filter((k) => !have.has(k));
     const labels = ["your app", `zero-stack ${old.manifest.zeroStack} (your last upgrade)`, `zero-stack ${next.manifest.zeroStack} (new)`];
     const paths = [...new Set([...Object.keys(old.base), ...Object.keys(next.base)])].sort();
     // Paths come from files the app can edit: never act outside the app's folder.
@@ -156,6 +170,9 @@ export async function upgrade(dir: string, log: (line: string) => void = console
     clean();
     dispose();
   }
+  for (const f of adding) if (!added.includes(f)) log(`--${f.flag} is already on.`);
+  for (const n of notes) log(n);
+  if (added.length) log(`Added: ${added.map((f) => `--${f.flag}`).join(", ")}.`);
   for (const p of plans) log(p.line);
   const n = (word: string) => plans.filter((p) => p.line.startsWith(word) && !p.conflict).length;
   if (!plans.length) log(recordChanged ? "No file of yours changed; .zero-stack/ now records the new version." : "Nothing to do: your app is already current.");
@@ -165,6 +182,8 @@ export async function upgrade(dir: string, log: (line: string) => void = console
   const pkg = plans.find((p) => p.path === "package.json" && p.write);
   if (pkg) log(pkg.conflict ? "package.json is in conflict: resolve it, then run `bun install`." : "package.json changed: run `bun install`.");
   if (old.manifest.migrations !== next.manifest.migrations) log("The schema changed: run `void db generate` and read the migration it writes before you deploy. Nothing was migrated.");
+  if (added.length) log("What you added has setup steps: read docs/setup.md, then run `bun run doctor` to see what is left.");
+  if (lacking.length) log(`Your .env lacks ${lacking.join(", ")}: docs/setup.md says where each value comes from. The upgrade did not change .env.`);
   if (plans.length || recordChanged) log("To undo this upgrade, run:\n  git checkout .\n  git clean -fd");
   return plans.some((p) => p.conflict) ? 1 : 0;
 }

@@ -25,6 +25,20 @@ It refuses when `core.autocrlf` is `true` (every file would differ from its reco
 
 It never commits, never touches `.env` or your migrations, and never runs a migration. When the database schema changed it says so: run `void db generate` and read the migration before you deploy. After it runs, read `git diff`, run `bun install` if `package.json` changed, run `bun run verify`, and commit.
 
+### Turn on an add-on later (`--add`)
+
+An app's flags are recorded in `.zero-stack/manifest.json`. To turn on one it was not made with, add `--add` with the flag's name, without the dashes, once per add-on:
+
+```bash
+bunx github:orloworks/zero-stack#v<version> upgrade --add payments --add marketing
+```
+
+It scaffolds your recorded flags plus the new ones (and whatever they need: `marketing` brings `admin`, `turnstile`, `email` and `auth`) and merges exactly as above: the add-on's files are added, the files it changes are merged with your edits, and the record then holds the new flags, so every later upgrade keeps them. A name that is not an add-on, or one your framework lacks, is refused before anything changes. A flag that is already on is reported and skipped. There is no way to turn a flag off.
+
+Afterwards, in this order: `bun install`; add the keys the summary lists under "Your .env lacks" (the upgrade never writes `.env`; `docs/setup.md` in your app now has the add-on's steps and says where each value comes from); `void db generate`, and read the migration it writes for the new tables; `bun run verify`; `bun run doctor` to see which setup steps are left; commit.
+
+Use the version your app is already on (`zeroStack` in the manifest) to get a diff that holds only the add-on. With a newer version the same command upgrades and adds in one merge; run a plain `upgrade` first and commit it if you want to review the two apart.
+
 **To undo it**, in the app's folder: `git checkout .` and `git clean -fd` (the tree was clean before, so that removes only what the upgrade added).
 
 Files that start with "Scaffold-owned by zero-stack" are maintained by zero-stack: put your changes in your own files (`AGENTS.md` lists which are which; the onboarding steps live in `src/app/onboarding.ts`, the feature switches (and which plans include which) in `src/app/features.ts`, the plans in `src/app/plans.ts`, the runtime settings in `src/app/settings.ts` and your Better Auth plugins and trusted origins in `src/app/auth.ts`). An edit in a scaffold-owned file is merged like any other, but it will keep meeting upstream changes.

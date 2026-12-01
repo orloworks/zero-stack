@@ -20,6 +20,7 @@ The owner's recorded voice for unattended planning (`/autopilot plan --auto` and
   - Central monitoring (#123): a read-only stats route in every app (counts and monthly recurring revenue, never names, emails or ids) behind a per-app secret, an Overview page in the app's own admin, and later a separate small app that polls them all. Planned after the seam.
   - Installable web app with push, `--pwa` (#90), starting with its pass/fail push test.
   - Mobile app with Capacitor, `--mobile` (#79), after #90.
+  - Add-ons turned on later (owner, 2026-12-01): `zero-stack upgrade --add <add-on>` (#162).
   - Guided init and npm distribution (owner, 2026-11-28): `bun create zero-stack` runs the flag prompts, the scaffold, the human-only setup steps, `doctor` and an agent handoff. It's published as `create-zero-stack`. Built after #144 and #169.
 - **Won't (until a real app asks)**
   - One-off purchases (#83), Stripe Connect (#68), referrals and affiliates (#17, #18, #19), API-only scaffold (#21), workspace scaffolding (#22).

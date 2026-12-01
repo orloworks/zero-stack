@@ -24,7 +24,7 @@ import { paymentsChecks } from "./gate/checks/payments";
 import { secretsChecks } from "./gate/checks/secrets";
 import { statsChecks } from "./gate/checks/stats";
 import { scaffoldChecks, staticChecks } from "./gate/checks/static";
-import { baselineGate, upgradeGate } from "./gate/checks/upgrade";
+import { addGate, baselineGate, upgradeGate } from "./gate/checks/upgrade";
 import { createHarness } from "./gate/harness";
 import type { Ctx } from "./gate/shared";
 
@@ -51,7 +51,11 @@ try {
     framework: arg("--framework"),
     ...Object.fromEntries(FEATURE_LIST.map((f) => [f.key, hasSeq(featureArgv(f)) || undefined])),
   };
-  const { config } = validateFlags(input);
+  // Gate-only `--add <flag>` (matrix entry svelte-upgrade-add, #162): the feature flags scaffold the starting app, `upgrade --add` turns these on, and
+  // every check below then runs on the result, as it would on a fresh scaffold of both sets.
+  const adds = argv.flatMap((a, i) => (a === "--add" ? [argv[i + 1]!] : []));
+  const start = validateFlags(input).config;
+  const config = adds.length ? validateFlags({ ...start, ...Object.fromEntries(adds.map((a) => [FEATURE_LIST.find((f) => f.flag === a)!.key, true])) }).config : start;
   const ctx: Ctx = { config, app, root, name, vp, argv, h: createHarness({ app, vp, turnstile: !!config.turnstile, inviteOnly: !!config.inviteOnly, admin: !!config.admin }), step };
   if (hasSeq(["--baseline"])) { // gate-only flag (matrix entry svelte-upgrade-baseline): the baseline is scaffolded by its own code, not this tree's
     await baselineGate(ctx);
@@ -59,12 +63,13 @@ try {
     await guidedGate(ctx);
   } else {
     // One retry when create-void's own install fails (better-sqlite3 or esbuild install scripts die under load); scaffold deletes the half-made app first.
-    await scaffold(config, app).catch((e: Error) => {
+    await scaffold(start, app).catch((e: Error) => {
       // Only the create-void command itself, never an anchor error or a later step whose path happens to contain "create-void".
       if (!(e.message.startsWith(`${process.execPath} x create-void@${CREATE_VOID} `) && e.message.endsWith(" failed"))) throw e;
       console.error(`gate: retrying once after: ${e.message}`);
-      return scaffold(config, app);
+      return scaffold(start, app);
     });
+    if (adds.length) await addGate(ctx, adds);
     scaffoldChecks(ctx);
     deployWorkflowChecks(ctx);
     if (hasSeq(["--emptied"])) { // gate-only flag (run by `bun run ci`): every declared list emptied still verifies; replaces the build and HTTP checks

@@ -239,7 +239,13 @@ test("the CLI runs upgrade in the current folder, takes no options, and exits 1 
   expect(plain.stderr.toString()).toMatch(/^error: no \.zero-stack\/manifest\.json here/);
   const flagged = cli("upgrade", "--auth");
   expect(flagged.exitCode).toBe(1);
-  expect(flagged.stderr.toString()).toContain("upgrade takes no arguments");
+  expect(flagged.stderr.toString()).toContain("upgrade takes only --add");
+  // --add is accepted with upgrade (the run then stops at the missing manifest) and refused without it.
+  expect(cli("upgrade", "--add", "payments", "--add", "marketing").stderr.toString()).toMatch(/^error: no \.zero-stack\/manifest\.json here/);
+  const alone = cli("my-app", "--add", "payments");
+  expect(alone.exitCode).toBe(1);
+  expect(alone.stderr.toString()).toContain("--add works only with upgrade");
+  expect(existsSync(join(dir, "my-app"))).toBe(false);
 });
 
 const commitAll = (dir: string, msg = "more") => {
@@ -461,4 +467,63 @@ test("paths that differ only by case get their own refusal, nothing changes", as
   const dir = makeApp({ "Readme.md": "1\n" });
   await expect(upgrade(dir, () => {}, scaffoldOf({ "README.md": "1\n" }))).rejects.toThrow(/"README.md" and "Readme.md": they differ only by case/);
   expect(read(dir, "Readme.md")).toBe("1\n");
+});
+
+// --add (#162): the recorded flags plus the added ones go through validateFlags; the merge is the same.
+const addRun = async (dir: string, next: Files, add: string[]) => {
+  const lines: string[] = [];
+  const seen: (typeof config)[] = [];
+  const code = await upgrade(dir, (l) => lines.push(l), async (c, target) => { seen.push(c); await scaffoldOf(next)(c, target); }, add);
+  return { code, lines, seen };
+};
+
+test("--add scaffolds the recorded flags plus the added and implied ones, says so, and records them", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  const r = await addRun(dir, { "a.ts": "1\n", "src/billing.ts": "b\n" }, ["payments"]);
+  expect(r.code).toBe(0);
+  expect(r.seen).toHaveLength(1);
+  expect(r.seen[0]).toMatchObject({ name: "app", framework: "svelte", payments: true, auth: true, admin: false });
+  expect(r.lines.slice(0, 3)).toEqual(["--payments implies --auth; enabling auth.", "Added: --payments.", "added src/billing.ts"]);
+  expect(r.lines).toContain("What you added has setup steps: read docs/setup.md, then run `bun run doctor` to see what is left.");
+  expect(JSON.parse(read(dir, ".zero-stack/manifest.json")).config).toMatchObject({ payments: true, auth: true });
+  // The next plain upgrade keeps the added flag.
+  commitAll(dir);
+  const again = await addRun(dir, { "a.ts": "1\n", "src/billing.ts": "b\n" }, []);
+  expect(again.seen[0]).toMatchObject({ payments: true, auth: true });
+  expect(again.lines).toEqual(["Nothing to do: your app is already current."]);
+});
+
+test("--add refuses an unknown add-on and one the app's framework lacks before anything is scaffolded", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  for (const [flag, why] of [["paymints", /--add paymints: no such add-on\. Choose from: tailwind, .*payments/], ["--payments", /no such add-on/], ["shadcn", /--shadcn requires --framework react/]] as const) {
+    const lines: string[] = [];
+    let called = false;
+    await expect(upgrade(dir, (l) => lines.push(l), async () => { called = true; }, [flag])).rejects.toThrow(why);
+    expect(called).toBe(false);
+    expect(lines).toEqual([]);
+  }
+  expect(git(dir, "status", "--porcelain")).toBe("");
+});
+
+test("--add of a flag that is already on says so and changes nothing", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  await addRun(dir, { "a.ts": "1\n" }, ["tailwind"]);
+  commitAll(dir);
+  const r = await addRun(dir, { "a.ts": "1\n" }, ["tailwind"]);
+  expect(r).toMatchObject({ code: 0, lines: ["--tailwind is already on.", "Nothing to do: your app is already current."] });
+  expect(git(dir, "status", "--porcelain")).toBe("");
+});
+
+test("the report names the .env keys the new scaffold has and the app lacks, never a value, and leaves .env alone", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  writeFileSync(join(dir, ".env"), "BETTER_AUTH_SECRET=mine-do-not-print\n# STRIPE_SECRET_KEY=commented\n");
+  const r = await addRun(dir, { "a.ts": "1\n", ".env": "BETTER_AUTH_SECRET=theirs-do-not-print\nSTRIPE_SECRET_KEY=sk_test_placeholder\nSTRIPE_WEBHOOK_SECRET=whsec_placeholder\n" }, ["payments"]);
+  expect(r.lines).toContain("Your .env lacks STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET: docs/setup.md says where each value comes from. The upgrade did not change .env.");
+  expect(r.lines.join("\n")).not.toMatch(/do-not-print|placeholder/);
+  expect(read(dir, ".env")).toBe("BETTER_AUTH_SECRET=mine-do-not-print\n# STRIPE_SECRET_KEY=commented\n");
+  // No .env at all: every key is lacking.
+  commitAll(dir);
+  rmSync(join(dir, ".env"));
+  const none = await addRun(dir, { "a.ts": "1\n", ".env": "BETTER_AUTH_SECRET=x\n" }, []);
+  expect(none.lines).toContain("Your .env lacks BETTER_AUTH_SECRET: docs/setup.md says where each value comes from. The upgrade did not change .env.");
 });

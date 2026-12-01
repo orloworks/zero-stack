@@ -137,7 +137,7 @@ Never create wrangler files. Void generates the Worker config and migrates a roo
 
 ## Upgrading
 
-A svelte app made with this version carries a `.zero-stack/` record, and `bunx github:orloworks/zero-stack#v<new> upgrade` (run in the app, clean git tree) moves it to a newer zero-stack and merges every file. `docs/upgrading.md` explains it, how to undo it, and the manual method for older, react, vue and solid apps.
+A svelte app made with this version carries a `.zero-stack/` record, and `bunx github:orloworks/zero-stack#v<new> upgrade` (run in the app, clean git tree) moves it to a newer zero-stack and merges every file. `upgrade --add payments` also turns on an add-on the app was made without. `docs/upgrading.md` explains it, how to undo it, and the manual method for older, react, vue and solid apps.
 
 ## Development
 
