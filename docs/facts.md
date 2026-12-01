@@ -44,6 +44,15 @@ plain react scaffold; `overrides: {"@cloudflare/vite-plugin": "2.0.0-beta.v.17"}
 builds again. The generated package.json carries that override (`OVERRIDES` in `src/versions.ts`);
 drop it when the void pin moves to a release that matches rc.0. **Dropped with create-void 1.11.0** (2026-11-23): void now pins rc.0 and `build-output-utils@1.0.0-rc.0`, and ci:full builds every framework without it.
 
+## `@cloudflare/vite-plugin@2.0.0-rc.8` answers 500 on an early-refused upload in `vp dev` (2026-12-01, #208)
+
+rc.8 (with miniflare 5.20261129.0-beta) came out on 2026-12-01. In `vp dev` the proxy (vite to miniflare through undici) answers 500 "fetch failed"
+every time a Worker replies before it has read the whole request body: the storage route's 413 over 10 MB. Before rc.8 that happened in about 1 run
+in 10 and the gate's four tries covered it; with rc.8 all four fail (`react-all` and `vue-all` in ci:full, twice). With
+`overrides: {"@cloudflare/vite-plugin": "2.0.0-rc.7"}`, `bun scripts/gate.ts --auth --storage` passed with no "fetch failed" line and ci:full passed.
+Production is not affected: the Worker itself answers 413. Carried in `OVERRIDES` (`src/versions.ts`); drop it when a later release passes the same gate.
+Not tested: rc.8 on `main` without the #162 branch.
+
 ## `vite-plus@1.7.0` breaks `vp build` (2026-11-17)
 
 create-void@1.8.0 writes `"vite-plus": "^1.6.0"` and `"vite": "npm:@voidzero-dev/vite-plus-core@^1.6.0"`

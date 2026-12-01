@@ -156,7 +156,7 @@ export async function addGate(ctx: Ctx, adds: string[]): Promise<void> {
     "package.json changed: run `bun install`.",
     "The schema changed: run `void db generate`",
     `Your .env lacks ${lacking.map(keyOf).join(", ")}:`,
-    "read docs/setup.md, then run `bun run doctor`",
+    "docs/setup.md now covers what you added",
   ]) if (!out.includes(line)) throw new Error(`upgrade --add output has no "${line}":\n${out}`);
   if (out.includes("CONFLICT") || !/^Summary: .* 0 in conflict\.$/m.test(out)) throw new Error(`upgrade --add reported a conflict or no summary:\n${out}`);
   if (readFileSync(envFile, "utf8") !== env) throw new Error("upgrade --add changed .env");

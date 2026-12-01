@@ -231,7 +231,7 @@ test("the folder is cleaned after a successful upgrade, and a path that leaves t
   expect(existsSync(join(dir, "../escape.ts"))).toBe(false);
 });
 
-test("the CLI runs upgrade in the current folder, takes no options, and exits 1 with the fix when there is no manifest", () => {
+test("the CLI runs upgrade in the current folder, refuses a scaffold flag, and exits 1 with the fix when there is no manifest", () => {
   const dir = mkTmp("zs-cli-");
   const cli = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "../../src/index.ts"), ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
   const plain = cli("upgrade");
@@ -240,7 +240,12 @@ test("the CLI runs upgrade in the current folder, takes no options, and exits 1 
   const flagged = cli("upgrade", "--auth");
   expect(flagged.exitCode).toBe(1);
   expect(flagged.stderr.toString()).toContain("upgrade takes only --add");
-  // --add is accepted with upgrade (the run then stops at the missing manifest) and refused without it.
+});
+
+// Its own test: each CLI call is a process, and four in one test overran the 5 s default on a loaded machine.
+test("the CLI accepts --add with upgrade (the run then stops at the missing manifest) and refuses it without", () => {
+  const dir = mkTmp("zs-cli-");
+  const cli = (...args: string[]) => Bun.spawnSync([process.execPath, join(import.meta.dir, "../../src/index.ts"), ...args], { cwd: dir, stdout: "pipe", stderr: "pipe" });
   expect(cli("upgrade", "--add", "payments", "--add", "marketing").stderr.toString()).toMatch(/^error: no \.zero-stack\/manifest\.json here/);
   const alone = cli("my-app", "--add", "payments");
   expect(alone.exitCode).toBe(1);
@@ -484,7 +489,7 @@ test("--add scaffolds the recorded flags plus the added and implied ones, says s
   expect(r.seen).toHaveLength(1);
   expect(r.seen[0]).toMatchObject({ name: "app", framework: "svelte", payments: true, auth: true, admin: false });
   expect(r.lines.slice(0, 3)).toEqual(["--payments implies --auth; enabling auth.", "Added: --payments.", "added src/billing.ts"]);
-  expect(r.lines).toContain("What you added has setup steps: read docs/setup.md, then run `bun run doctor` to see what is left.");
+  expect(r.lines).toContain("docs/setup.md now covers what you added: read it, then run `bun run doctor` to see which steps are left.");
   expect(JSON.parse(read(dir, ".zero-stack/manifest.json")).config).toMatchObject({ payments: true, auth: true });
   // The next plain upgrade keeps the added flag.
   commitAll(dir);
@@ -495,7 +500,7 @@ test("--add scaffolds the recorded flags plus the added and implied ones, says s
 
 test("--add refuses an unknown add-on and one the app's framework lacks before anything is scaffolded", async () => {
   const dir = makeApp({ "a.ts": "1\n" });
-  for (const [flag, why] of [["paymints", /--add paymints: no such add-on\. Choose from: tailwind, .*payments/], ["--payments", /no such add-on/], ["shadcn", /--shadcn requires --framework react/]] as const) {
+  for (const [flag, why] of [["paymints", /--add paymints: no such add-on\. Choose from: tailwind, zod-rpc, .*payments/], ["--payments", /no such add-on/], ["shadcn", /--add shadcn: this add-on is for react apps, and this app is svelte\./]] as const) {
     const lines: string[] = [];
     let called = false;
     await expect(upgrade(dir, (l) => lines.push(l), async () => { called = true; }, [flag])).rejects.toThrow(why);
@@ -526,4 +531,25 @@ test("the report names the .env keys the new scaffold has and the app lacks, nev
   rmSync(join(dir, ".env"));
   const none = await addRun(dir, { "a.ts": "1\n", ".env": "BETTER_AUTH_SECRET=x\n" }, []);
   expect(none.lines).toContain("Your .env lacks BETTER_AUTH_SECRET: docs/setup.md says where each value comes from. The upgrade did not change .env.");
+});
+
+test("a manifest value that is not true or false is refused with --add too, also for the flag being added", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  const m = JSON.parse(read(dir, ".zero-stack/manifest.json"));
+  m.config.payments = "yes";
+  writeFileSync(join(dir, ".zero-stack/manifest.json"), JSON.stringify(m, null, 2) + "\n");
+  commitAll(dir, "hand-edited");
+  let called = false;
+  await expect(upgrade(dir, () => {}, async () => { called = true; }, ["payments"])).rejects.toThrow(/payments must be true or false \(got "yes"\)/);
+  expect(called).toBe(false);
+});
+
+test("the .env report reads keys as dotenv does and never reads a .env that is not a file", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  const next = { "a.ts": "1\n", ".env": "A_KEY=x\nB_KEY=x\nC_KEY=x\nD_KEY=x\n" };
+  writeFileSync(join(dir, ".env"), "\uFEFFexport A_KEY=1\n  B_KEY=2\nC_KEY = 3\n#D_KEY=4\n");
+  expect((await addRun(dir, next, [])).lines).toContain("Your .env lacks D_KEY: docs/setup.md says where each value comes from. The upgrade did not change .env.");
+  rmSync(join(dir, ".env"));
+  mkdirSync(join(dir, ".env"));
+  expect((await addRun(dir, next, [])).lines).toContain("Your .env lacks A_KEY, B_KEY, C_KEY, D_KEY: docs/setup.md says where each value comes from. The upgrade did not change .env.");
 });

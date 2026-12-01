@@ -1,6 +1,6 @@
-import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { type Config, FEATURE_LIST, validateFlags } from "./flags";
+import { type Config, type Feature, FEATURE_LIST, validateFlags } from "./flags";
 import { type BaseCopy, badPath, bytesOf, FORMAT_VERSION, type Manifest, RECORD_DIR, UPGRADE_TMP } from "./manifest";
 import { type Run, run, scaffold } from "./pipeline";
 import { onTerminate } from "./children";
@@ -92,8 +92,11 @@ const readRecord = (dir: string): { manifest: Manifest; base: BaseCopy } | null 
   return existsSync(m) && existsSync(b) ? { manifest: JSON.parse(readFileSync(m, "utf8")), base: JSON.parse(readFileSync(b, "utf8")) } : null;
 };
 
-// The key names in an env file (none when there is no file). Names only: a value is never read into the report.
-const envKeys = (file: string) => (existsSync(file) ? [...readFileSync(file, "utf8").matchAll(/^([A-Za-z_][A-Za-z0-9_]*)=/gm)].map((m) => m[1]!) : []);
+// The key names in an env file; none when it is missing or not a regular file (a folder or a pipe is never read). Names only: a value is never read
+// into the report. `export KEY=`, leading spaces and `KEY = value` count as dotenv reads them.
+// shortcut: a later line of a quoted multi-line value that looks like `KEY=` counts as a key; parse quotes if that ever misleads someone.
+const envKeys = (file: string) =>
+  statSync(file, { throwIfNoEntry: false })?.isFile() ? [...readFileSync(file, "utf8").matchAll(/^[\uFEFF \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_]*)[ \t]*=/gm)].map((m) => m[1]!) : [];
 
 // Upgrades the app in `dir` to the running version; returns the exit code (1 when a conflict is left). Refusals throw before anything changes.
 // `add` (#162): add-on flag names, as in FEATURE_LIST, turned on over the recorded configuration; the merge is the same.
@@ -111,14 +114,20 @@ export async function upgrade(dir: string, log: (line: string) => void = console
   if (git(dir, ["config", "core.autocrlf"]).stdout.toString().trim() === "true") throw new Error("core.autocrlf is true, so every file differs from its recorded LF copy: run `git config core.autocrlf false` for this app first.");
   refuseBad(Object.keys(old.base)); // before the temporary scaffold exists
   const tmp = join(dir, UPGRADE_TMP);
+  // A hand-edited manifest still gets the name and flag rules, before any added flag is laid over it.
+  const recorded = validateFlags(old.manifest.config);
+  const fits = (f: Feature) => !f.frameworks || f.frameworks.includes(recorded.config.framework);
   const adding = [...new Set(add)].map((flag) => {
     const f = FEATURE_LIST.find((x) => x.flag === flag);
-    if (!f) throw new Error(`--add ${flag}: no such add-on. Choose from: ${FEATURE_LIST.map((x) => x.flag).join(", ")}.`);
+    if (!f) throw new Error(`--add ${flag}: no such add-on. Choose from: ${FEATURE_LIST.filter(fits).map((x) => x.flag).join(", ")}.`);
+    if (!fits(f)) throw new Error(`--add ${flag}: this add-on is for ${f.frameworks!.join(" or ")} apps, and this app is ${recorded.config.framework}.`);
     return f;
   });
-  // A hand-edited manifest still gets the name and flag rules; an added flag brings the flags it implies and is checked against the framework.
-  const { config, notes } = validateFlags({ ...old.manifest.config, ...Object.fromEntries(adding.map((f) => [f.key, true])) });
-  const added = adding.filter((f) => !old.manifest.config[f.key]);
+  // An added flag brings the flags it implies.
+  const withAdded = validateFlags({ ...recorded.config, ...Object.fromEntries(adding.map((f) => [f.key, true])) });
+  const config = withAdded.config;
+  const notes = [...recorded.notes, ...withAdded.notes];
+  const added = adding.filter((f) => !recorded.config[f.key]);
   const fresh = join(tmp, config.name);
   const clean = () => rmSync(tmp, { recursive: true, force: true });
   clean(); // a leftover from a killed run
@@ -182,7 +191,7 @@ export async function upgrade(dir: string, log: (line: string) => void = console
   const pkg = plans.find((p) => p.path === "package.json" && p.write);
   if (pkg) log(pkg.conflict ? "package.json is in conflict: resolve it, then run `bun install`." : "package.json changed: run `bun install`.");
   if (old.manifest.migrations !== next.manifest.migrations) log("The schema changed: run `void db generate` and read the migration it writes before you deploy. Nothing was migrated.");
-  if (added.length) log("What you added has setup steps: read docs/setup.md, then run `bun run doctor` to see what is left.");
+  if (added.length) log("docs/setup.md now covers what you added: read it, then run `bun run doctor` to see which steps are left.");
   if (lacking.length) log(`Your .env lacks ${lacking.join(", ")}: docs/setup.md says where each value comes from. The upgrade did not change .env.`);
   if (plans.length || recordChanged) log("To undo this upgrade, run:\n  git checkout .\n  git clean -fd");
   return plans.some((p) => p.conflict) ? 1 : 0;
