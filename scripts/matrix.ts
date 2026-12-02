@@ -18,6 +18,7 @@ export const MATRIX: { name: string; args: string[] }[] = [
   { name: "svelte-upgrade", args: ["--framework", "svelte", "--admin", "--upgrade"] }, // gate-only flag: the upgrade honesty test (#101)
   { name: "svelte-upgrade-payments", args: ["--framework", "svelte", "--auth", "--payments", "--admin", "--upgrade"] }, // the same, with the plans list and plan features (#105)
   { name: "svelte-upgrade-baseline", args: ["--framework", "svelte", "--admin", "--baseline"] }, // gate-only flag: upgrade from the pinned baseline (#102)
+  { name: "svelte-upgrade-add", args: ["--framework", "svelte", "--admin", "--add", "payments", "--add", "marketing"] }, // gate-only flag: add-ons turned on later equal a fresh scaffold and pass its checks (#162)
   { name: "svelte-marketing", args: ["--framework", "svelte", "--marketing", "--account-deletion"] }, // joining, confirming, leaving and deleting (#113)
   { name: "svelte-upgrade-marketing", args: ["--framework", "svelte", "--marketing", "--stats", "--upgrade"] }, // the honesty scenario edits the lists file too (#113); a --stats app upgrades with no conflict (#189)
   { name: "svelte-stats", args: ["--framework", "svelte", "--stats", "--marketing", "--payments"] }, // the admin Overview and the stats module (#189), with the marketing (#192) and payments (#191) sections

@@ -32,7 +32,10 @@ test("a failure stops new work but lets in-flight finish", async () => {
 test("every matrix entry is a valid flag set", () => {
   for (const p of MATRIX) {
     const a = p.args, i = a.indexOf("--framework");
-    const on = Object.fromEntries(FEATURE_LIST.map((f) => [f.key, a.join(" ").includes(argv(f).join(" "))]));
+    // `--add <flag>` (the gate-only form of svelte-upgrade-add) turns a flag on as well; a name that is no flag fails here, not in the gate.
+    const adds = a.flatMap((x, j) => (x === "--add" ? [a[j + 1]] : []));
+    for (const name of adds) expect(FEATURE_LIST.map((f) => f.flag)).toContain(name!);
+    const on = Object.fromEntries(FEATURE_LIST.map((f) => [f.key, a.join(" ").includes(argv(f).join(" ")) || adds.includes(f.flag)]));
     expect(() => validateFlags({ name: "x", framework: i >= 0 ? a[i + 1] : undefined, ...on })).not.toThrow();
   }
 });

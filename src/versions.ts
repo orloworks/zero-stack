@@ -21,7 +21,9 @@ export const TAILWIND_MERGE = "3.7.0";
 export const TRUSTED_DEPENDENCIES = ["esbuild", "workerd", "sharp"];
 
 // Version pins forced on the generated app when an upstream release breaks a fresh scaffold; empty while none is needed.
-export const OVERRIDES: Record<string, string> = {};
+// @cloudflare/vite-plugin 2.0.0-rc.8 (2026-12-01, with miniflare 5.20261129.0-beta): `vp dev` answers 500 "fetch failed" every time a Worker replies before
+// reading a whole upload (the storage route's 413 over 10 MB), which failed react-all and vue-all in ci:full; rc.7 does not. Drop the pin when a later release passes `--auth --storage`.
+export const OVERRIDES: Record<string, string> = { "@cloudflare/vite-plugin": "2.0.0-rc.7" };
 
 // The zero-stack the cross-version upgrade gate (matrix entry svelte-upgrade-baseline) scaffolds first: the previous release, v0.6.0 (its commit).
 // Release step: move it to the release before the one being cut (docs/release-checklist.md step 6); the gate fetches it from GitHub.

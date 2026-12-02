@@ -1,8 +1,9 @@
 // Module 8: the upgrade checks, which replace the HTTP checks (`--upgrade`, `--baseline`). They run `src/index.ts upgrade` from this working tree,
 // so the path to it is built from this file's own location (scripts/gate/checks/).
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type BaseCopy, readTree, RECORD_DIR, UPGRADE_TMP } from "../../../src/manifest";
+import { authEnv } from "../../../src/installers/auth";
 import { scaffoldOwned } from "../../../src/ownership";
 import { run, scaffold } from "../../../src/pipeline";
 import { UPGRADE_BASELINE } from "../../../src/versions";
@@ -127,6 +128,54 @@ export async function upgradeGate(ctx: Ctx): Promise<void> {
     console.log("gate: with the features, plan features and plans lists emptied, verify passes");
   }
   console.log("gate: upgrade replaced, added and removed what an older app needed, kept the owner's edits (declarations and auth extension), matches a fresh scaffold, and verify passes");
+}
+
+// Adding an add-on later (#162, entry `svelte-upgrade-add`): the app in ctx.app was scaffolded with fewer flags than ctx.config. `upgrade --add` must leave
+// it equal to a fresh scaffold of ctx.config, file for file, with no conflict. What a fresh scaffold has and this app cannot (the new `.env` keys, the
+// packages, the migration for the new tables) is then added the way the summary tells an owner to, and gate.ts runs every ordinary check on the result.
+export async function addGate(ctx: Ctx, adds: string[]): Promise<void> {
+  const { config, app } = ctx;
+  const sh = (cmd: string[]) => Bun.spawnSync(cmd, { cwd: app, stdout: "pipe", stderr: "pipe" });
+  sh(["git", "add", "-A"]);
+  if (sh(["git", "-c", "user.name=gate", "-c", "user.email=gate@example.com", "commit", "-q", "-m", "scaffold"]).exitCode !== 0) throw new Error("git commit failed");
+  const envFile = join(app, ".env");
+  const env = readFileSync(envFile, "utf8");
+  const sqlCount = () => readdirSync(join(app, "db/migrations")).filter((f) => f.endsWith(".sql")).length;
+  const sqlBefore = sqlCount();
+
+  const r = sh([process.execPath, join(import.meta.dir, "../../../src/index.ts"), "upgrade", ...adds.flatMap((a) => ["--add", a])]);
+  const out = r.stdout.toString();
+  console.log(out.trimEnd());
+  if (r.exitCode !== 0) throw new Error(`upgrade --add exited ${r.exitCode}: ${r.stderr.toString()}`);
+  const keyOf = (line: string) => /^([A-Za-z_][A-Za-z0-9_]*)=/.exec(line)?.[1];
+  const have = new Set(env.split("\n").map(keyOf));
+  const lacking = authEnv(config).split("\n").filter((l) => keyOf(l) && !have.has(keyOf(l)));
+  if (!lacking.length) throw new Error("the added flags bring no .env key, so this entry does not test the .env report: add a flag that does");
+  for (const line of [
+    `Added: ${adds.map((a) => `--${a}`).join(", ")}.`,
+    "package.json changed: run `bun install`.",
+    "The schema changed: run `void db generate`",
+    `Your .env lacks ${lacking.map(keyOf).join(", ")}:`,
+    "docs/setup.md now covers what you added",
+  ]) if (!out.includes(line)) throw new Error(`upgrade --add output has no "${line}":\n${out}`);
+  if (out.includes("CONFLICT") || !/^Summary: .* 0 in conflict\.$/m.test(out)) throw new Error(`upgrade --add reported a conflict or no summary:\n${out}`);
+  if (readFileSync(envFile, "utf8") !== env) throw new Error("upgrade --add changed .env");
+  if (sqlCount() !== sqlBefore) throw new Error("upgrade --add touched db/migrations");
+
+  // File for file what a fresh scaffold of the full configuration writes: the new base copy is that scaffold, and the app's tree must equal it.
+  const manifest = JSON.parse(readFileSync(join(app, RECORD_DIR, "manifest.json"), "utf8"));
+  if (JSON.stringify(manifest.config) !== JSON.stringify(config)) throw new Error(`the manifest does not record the added flags: ${JSON.stringify(manifest.config)}`);
+  const base: BaseCopy = JSON.parse(readFileSync(join(app, RECORD_DIR, "base.json"), "utf8"));
+  const tree = readTree(app);
+  const differ = [...new Set([...Object.keys(base), ...Object.keys(tree)])].filter((p) => JSON.stringify(tree[p]) !== JSON.stringify(base[p]));
+  if (differ.length) throw new Error(`after upgrade --add the app differs from a fresh scaffold with the same flags in: ${differ.join(", ")}`);
+
+  // What the summary told the owner to do.
+  writeFileSync(envFile, env + lacking.join("\n") + "\n");
+  await run([process.execPath, "install"], app);
+  await run([join(app, "node_modules/.bin/void"), "db", "generate"], app);
+  if (sqlCount() !== sqlBefore + 1) throw new Error(`void db generate wrote ${sqlCount() - sqlBefore} migrations for the added tables, expected 1`);
+  console.log(`gate: upgrade --add ${adds.join(" ")} left the app equal to a fresh scaffold with those flags (${Object.keys(base).length} files), with no conflict; .env and migrations untouched`);
 }
 
 // The cross-version honesty test (#102, entry `svelte-upgrade-baseline`): scaffold the pinned baseline from GitHub, edit only a declaration file it already

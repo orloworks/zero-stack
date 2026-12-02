@@ -14,6 +14,16 @@ The owner (or a coding agent in the app): when a newer zero-stack has a fix or a
 | Migrate the database | a reminder to run `void db generate` and read the migration when the schema changed | schema unchanged: no reminder · running the migration is always the owner's call | 2 |
 | Verify and commit | `bun run verify` | red: the summary says which upgraded files to look at first | 1 |
 
+## Add an add-on later
+
+The owner (or a coding agent in the app): the app was made without payments, marketing mail or another add-on and now needs it · Starts: an app with a manifest and a clean git tree · Ends: the add-on's files are in the app, merged with the owner's edits, the manifest records the flag, and `bun run verify` passes.
+
+| Step | Features | Branches | Slice |
+|---|---|---|---|
+| Run the upgrade with the add-on's name | `zero-stack upgrade --add <add-on>`; implied flags come along and are named | unknown name, or one the framework lacks: refused, nothing changed · already on: said and skipped | #162 |
+| Read what changed | the upgrade's summary, plus `Added:` and the `.env` keys the app lacks (names only) | a conflict in a file both sides changed: markers, listed, exit 1 | #162 |
+| Finish the setup | `bun install`; the lacking `.env` keys; `void db generate`; the regenerated `docs/setup.md`; `bun run doctor` | the migration is the owner's to read and run | #162 |
+
 ## Change an app without breaking upgrades
 
 The owner (or a coding agent in the app): while building the app, they want to add features, settings, plans, onboarding steps, auth plugins and their own pages without making the next upgrade harder · Starts: any change to a generated app · Ends: the change lives in app-owned files only.
