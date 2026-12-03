@@ -30,11 +30,11 @@ tests/
 2. Target dir must be new or empty. On any failure, delete a directory zero-stack created; a pre-existing empty target is emptied, not removed.
 3. Validate flags, fail fast with a one-line fix. Implied flags are declared once in
    `FEATURES` (`src/flags.ts`) and each is announced: `--shadcn` enables `--tailwind`;
-   `--account-deletion`, `--email`, `--turnstile`, `--storage` and `--secrets` enable `--auth`;
-   `--invite-only` and `--admin` enable `--email` (and so `--auth`); `--marketing` enables `--admin` and `--turnstile` (and so `--email` and `--auth`): the `requires` field of
+   `--account-deletion`, `--email`, `--turnstile`, `--payments`, `--storage` and `--secrets` enable `--auth`;
+   `--invite-only` and `--admin` enable `--email` (and so `--auth`); `--stats` enables `--admin`; `--marketing` enables `--admin` and `--turnstile` (and so `--email` and `--auth`): the `requires` field of
    a `FEATURES` row is one key or a list of keys, and the prompts and the optional config key follow every one.
    `--shadcn` requires `--framework react`; `--account-deletion`, `--email`,
-   `--turnstile`, `--invite-only`, `--admin`, `--payments` and `--marketing` require `--framework svelte` (D33).
+   `--turnstile`, `--invite-only`, `--admin`, `--payments`, `--marketing`, `--stats` and `--deploy-workflow` require `--framework svelte` (D33).
 4. Run pinned `bunx create-void@<pin> <name> --toolchain vite-plus --framework <fw>
    --starter sqlite --deploy none --git`. It always installs and cannot be prevented.
 5. Apply installers by anchored string replace against the known generated output of the

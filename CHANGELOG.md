@@ -1,5 +1,18 @@
 # Changelog
 
+## v1.0.0 (2026-12-02)
+
+Run it with `bunx github:orloworks/zero-stack#v1.0.0 <dir>`. The npm package `create-zero-stack` is not published yet, so `bun create zero-stack@1.0.0` does not work. An app made with v0.7.0 upgrades with `bunx github:orloworks/zero-stack#v1.0.0 upgrade` (docs/upgrading.md).
+
+v1.0.0 adds no flags. It ships what v0.7.0 built (every flag in the README table), plus the changes below.
+
+- **`upgrade --add <add-on>` (svelte, #162):** turns on an add-on in an app made without it, e.g. `upgrade --add payments --add marketing`, once per add-on. Names are the flag without its dashes. The app's recorded flags plus the added ones (and whatever they need: `marketing` brings `admin`, `turnstile`, `email` and `auth`) are scaffolded and merged the way `upgrade` always merges, then recorded, so later upgrades keep them. A name that is not an add-on, or one the app's framework lacks, is refused before anything changes; a flag already on is reported and skipped. There is no way to turn a flag off. Every `upgrade` now also lists the `.env` keys the new version has and your app lacks (names only; `.env` is never written). `AGENTS.md` in new apps names `--add`.
+- **Fix: the app's `.env` no longer reaches the CLI (#211):** bun loads `.env`, `.env.local` and `.env.<mode>` from the folder it runs in before any code runs, so `upgrade` in an app put that app's secrets (and any `GIT_CONFIG_*` keys) into the CLI and the commands it starts. The CLI now drops every key those files name before it, or a child, sees them. A key the real environment also sets is dropped too, and a `.env` that names `PATH` or `HOME` is not supported.
+- **README (#214):** rewritten for a first-time reader: what zero-stack is, a quickstart, the flag table (with what each flag needs and which frameworks have it), and how upgrading works.
+- **Docs audit (#215):** the flag list in code, `SPEC.md` and the README table now match, and a unit test fails when a flag is added without being written in both. `SPEC.md`'s implied-flag and svelte-only lists now include `--payments`, `--stats` and `--deploy-workflow`.
+- **Known pin:** apps are generated with `@cloudflare/vite-plugin` pinned to 2.0.0-rc.7, because rc.8 makes `vp dev` answer 500 on an upload the Worker refuses early (#208, `docs/facts.md`). Production is not affected. The pin comes out when a later release passes the same gate.
+
+
 ## v0.7.0 (2026-11-30)
 
 Run it with `bun create zero-stack@0.7.0 <dir>` or `bunx github:orloworks/zero-stack#v0.7.0 <dir>`. An app made with v0.6.0 upgrades with `upgrade` (docs/upgrading.md).

@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { argv, type Config, FEATURE_LIST, parseFeature, validateFlags } from "../../src/flags";
 
 const base = { admin: false, inviteOnly: false, tailwind: false, shadcn: false, zodRpc: false, auth: false, accountDeletion: false, email: false, turnstile: false, payments: false, storage: false, secrets: false, marketing: false, stats: false, deployWorkflow: false };
@@ -190,4 +191,11 @@ test("names may not start with a dash; flags must be real booleans", () => {
   expect(() => validateFlags({ name: "-rf" })).toThrow(/must not start with "-"/);
   expect(validateFlags({ name: "a-b" }).config.name).toBe("a-b");
   expect(() => validateFlags({ name: "x", auth: "x" as never })).toThrow(/auth must be true or false/);
+});
+
+test("every flag in FEATURES is documented in README.md and SPEC.md", () => {
+  for (const doc of ["README.md", "SPEC.md"]) {
+    const text = readFileSync(new URL(`../../${doc}`, import.meta.url), "utf8");
+    expect(FEATURE_LIST.map((f) => f.flag).filter((flag) => !text.includes(`\`--${flag}`))).toEqual([]);
+  }
 });

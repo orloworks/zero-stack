@@ -50,7 +50,7 @@ rc.8 (with miniflare 5.20261129.0-beta) came out on 2026-12-01. In `vp dev` the 
 every time a Worker replies before it has read the whole request body: the storage route's 413 over 10 MB. Before rc.8 that happened in about 1 run
 in 10 and the gate's four tries covered it; with rc.8 all four fail (`react-all` and `vue-all` in ci:full, twice). With
 `overrides: {"@cloudflare/vite-plugin": "2.0.0-rc.7"}`, `bun scripts/gate.ts --auth --storage` passed with no "fetch failed" line and ci:full passed.
-Production is not affected: the Worker itself answers 413. Carried in `OVERRIDES` (`src/versions.ts`); drop it when a later release passes the same gate.
+Production is not affected: the Worker itself answers 413. Carried in `OVERRIDES` (`src/versions.ts`); drop it when a later release passes the same gate. v1.0.0 ships with the pin.
 Not tested: rc.8 on `main` without the #162 branch.
 
 ## `vite-plus@1.7.0` breaks `vp build` (2026-11-17)

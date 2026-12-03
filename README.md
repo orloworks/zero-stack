@@ -14,10 +14,10 @@ zero-stack scaffolds a [Void](https://void.cloud) app for Cloudflare Workers: a 
 
 ## Quickstart
 
-The npm package `create-zero-stack` is not published yet. Run it from this repo at a release tag, using the latest tag from the [releases](https://github.com/orloworks/zero-stack/tags):
+The npm package `create-zero-stack` is not published yet. Run it from this repo at a release tag (v1.0.0 below; newer tags are on the [releases](https://github.com/orloworks/zero-stack/tags) page):
 
 ```sh
-bunx github:orloworks/zero-stack#vX.Y.Z my-app
+bunx github:orloworks/zero-stack#v1.0.0 my-app
 cd my-app
 bun dev
 ```
@@ -27,7 +27,7 @@ Without `#<tag>` you get whatever is on `main`. Once the package is published, `
 Pass flags to choose add-ons. Without a terminal, and with `--yes`, the framework is svelte unless you pass `--framework`. Most add-ons are svelte only (see the table), so leave `--framework` off for them:
 
 ```sh
-bunx github:orloworks/zero-stack#vX.Y.Z my-app --auth --email --admin --yes
+bunx github:orloworks/zero-stack#v1.0.0 my-app --auth --email --admin --yes
 ```
 
 Run it with no flags in a terminal and it prompts for the framework (default svelte) and each add-on. The target directory must be new or empty; on any failure a directory it created is deleted, and a pre-existing empty one is emptied. The CLI writes only inside that directory.
@@ -136,8 +136,8 @@ Never create wrangler files. Void generates the Worker config and migrates a roo
 A svelte app made with this version carries a `.zero-stack/` record. In the app, with a clean git tree and `bun install` run:
 
 ```sh
-bunx github:orloworks/zero-stack#vX.Y.Z upgrade
-bunx github:orloworks/zero-stack#vX.Y.Z upgrade --add payments
+bunx github:orloworks/zero-stack#v1.0.0 upgrade
+bunx github:orloworks/zero-stack#v1.0.0 upgrade --add payments
 ```
 
 The first moves the app to a newer zero-stack and merges every file, leaving conflict markers where you and zero-stack changed the same line. The second also turns on a flag the app was made without. `docs/upgrading.md` has the details, how to undo it, and the manual method for older, react, vue and solid apps.
