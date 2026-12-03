@@ -121,11 +121,11 @@ _Avoid_: broadcast, send, newsletter issue
 ## Upgrades
 
 **Upgrade**:
-Bringing a generated app to a newer zero-stack: scaffold-owned files move to the new version and upstream changes are merged into app-owned files. It never commits and never migrates the database.
+Bringing a generated app to a newer zero-stack: an untouched file is replaced, a file the app edited and upstream changed is merged (owned either way), and conflicts are left as markers. It never commits and never migrates the database.
 _Avoid_: update (that is for packages), sync, regenerate
 
 **Scaffold-owned file**:
-A file in a generated app that zero-stack maintains. It says so in its first lines, and an upgrade brings it to the new version. An app changes what it does through app-owned files, not by editing it.
+A file in a generated app that zero-stack maintains. It says so in its first lines, and an upgrade treats it like any other file. An app changes what it does through app-owned files, not by editing it.
 _Avoid_: generated file (every file in a new app is generated), machinery, vendor file
 
 **App-owned file**:

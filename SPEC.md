@@ -594,7 +594,7 @@ The tracer for stats: the counts an app reports about itself, never about a pers
   `users = { total, verified, new7d, new30d, signedIn7d, signedIn30d, banned }`. `format` is bumped only on a breaking change (adding a field is not one); `zeroStack` is the
   release that made the file, written at scaffold time (an upgrade replaces it). Windows are rolling (now minus 7 or 30 days, UTC; a user created 7 days and 1 second ago is not in `new7d`);
   "signed in" is `lastSignInAt` in the window (`--admin` writes it on every session create). Counts come from the user table through the module; no new table. The module carries
-  anchors where the payments and marketing sections go (later tickets); a section for an add-on the app does not have is absent, never zeros.
+  anchors where the payments (`--payments`, `paymentsStats`, list-price monthly recurring revenue, #191) and marketing (`--marketing`, `consentStats`, #192) sections go, and both ship; a section for an add-on the app does not have is absent, never zeros.
 - **The Overview** (`/admin/overview`, `pages/admin/overview.svelte` and its loader, scaffold-owned): `requireAdmin`, then `readStats`; no form, no action. An "As of" line, a Users table in plain
   words, and on a failed load `role="alert"` "Couldn't load the numbers. Try again." Head title "Admin: Overview". "Overview" is the first entry of the app-owned admin layout's `NAV`, added by anchored edit;
   `/admin` stays the Users page. The admin middleware 404s it for everyone but an admin.
