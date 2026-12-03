@@ -4,7 +4,7 @@ zero-stack scaffolds a [Void](https://void.cloud) app for Cloudflare Workers: a 
 
 **Who it is for:** a developer who builds Void apps on Cloudflare and wants the same auth, billing and admin pieces in each one without copying them from the last app.
 
-**Why not a boilerplate:** a copied starter drifts from its source the day you edit it. A generated app keeps a `.zero-stack/` record of the version and flags it was made with, so `upgrade` merges a newer zero-stack into your edits, and `upgrade --add <flag>` turns on a flag you left off. `bun run ci:full` runs the local gate on a fixed list of permutations: each framework with every flag valid for it, a bare app, single-flag runs, named combinations and upgrade runs. No GitHub workflow runs it. This is a personal-first tool, published without support promises.
+**Why not a boilerplate:** a copied starter drifts from its source the day you edit it. A generated app keeps a `.zero-stack/` record of the version and flags it was made with, so `upgrade` merges a newer zero-stack into your edits, and `upgrade --add <add-on>` turns on an add-on you left off. `bun run ci:full` runs the local gate on a fixed list of permutations: each framework with every flag valid for it, a bare app, single-flag runs, named combinations and upgrade runs. No GitHub workflow runs it. This is a personal-first tool, published without support promises.
 
 ## Requirements
 
@@ -54,11 +54,11 @@ A flag's prerequisites are turned on for you and the CLI prints a note for each 
 | `--payments` | `--auth` | svelte only | Stripe subscriptions through Better Auth's Stripe plugin: plans in `src/app/plans.ts`, a `/billing` page, a signed webhook, `requirePlan`, and `bun run stripe:seed` (sandbox only; refuses live keys) |
 | `--storage` | `--auth` | any | R2 per-user file routes (`/api/files/:name`) behind sign-in, purged on account deletion |
 | `--secrets infisical` | `--auth` | any | `bun run secrets:push` and `secrets:pull` between `.env` and the Infisical `dev` environment (see below) |
-| `--marketing` | `--admin`, `--turnstile` | svelte only | Mailing lists in `src/app/lists.ts`: a Turnstile-checked `/subscribe` page, double opt-in confirmation, `/unsubscribe` and a one-click unsubscribe route. No marketing mail is sent yet |
-| `--stats` | `--admin` | svelte only | An admin Overview page (`/admin/overview`) with user counts only, never names, emails or ids |
+| `--marketing` | `--admin`, `--turnstile` | svelte only | Mailing lists in `src/app/lists.ts`: a Turnstile-checked `/subscribe` page, a mailed confirmation link (`/confirm`), `/unsubscribe` and a one-click unsubscribe route. No marketing mail is sent yet |
+| `--stats` | `--admin` | svelte only | An admin Overview page (`/admin/overview`) with counts about the app (users, plus subscribers with `--marketing` and subscriptions with `--payments`), never names, emails or ids |
 | `--deploy-workflow` | | svelte only | `.github/workflows/void-deploy.yml`: runs on a push to main or by hand, and `bun run verify` must pass before it deploys. The first deploy stays local |
 
-Other options: `--yes` (no prompts), and for `upgrade`, `--add <flag>`. Each add-on documents itself in the generated `AGENTS.md`.
+Other options: `--yes` (no prompts), and for `upgrade`, `--add <add-on>`. Each add-on documents itself in the generated `AGENTS.md`.
 
 Apps use Void's own pages and routes. Meta-frameworks (SvelteKit, Nuxt, Astro, TanStack Start, React Router) are not supported: in that mode the framework owns routing, and Void does not yet run its managed auth there (Void docs, `integrations/frameworks/overview.md`), which every add-on builds on.
 
@@ -140,7 +140,7 @@ bunx github:orloworks/zero-stack#vX.Y.Z upgrade
 bunx github:orloworks/zero-stack#vX.Y.Z upgrade --add payments
 ```
 
-The first moves the app to a newer zero-stack and merges every file, leaving conflict markers where you and zero-stack changed the same line. The second also turns on a flag the app was made without. `docs/upgrading.md` has the details, how to undo it, and the manual method for older, react, vue and solid apps.
+The first moves the app to a newer zero-stack and replaces files you did not edit and merges upstream changes into files you did, leaving conflict markers where you and zero-stack changed the same line. The second also turns on a flag the app was made without. `docs/upgrading.md` has the details, how to undo it, and the manual method for older, react, vue and solid apps.
 
 ## Development
 
