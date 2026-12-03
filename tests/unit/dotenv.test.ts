@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateFlags } from "../../src/flags";
 import { writeRecord } from "../../src/manifest";
@@ -42,6 +42,29 @@ test("upgrade: keys in the app's .env files never reach git or its hooks", () =>
   }
 }, 60_000);
 
+// On a case-insensitive file system (macOS, Windows) bun opens `.env` and loads a file named `.ENV`; on a case-sensitive one these names mean nothing, so skip.
+const caseInsensitive = (() => { const d = mkTmp("zs-case-"); writeFileSync(join(d, ".ENV"), ""); return existsSync(join(d, ".env")); })();
+test.skipIf(!caseInsensitive)("upgrade: odd-case .env file names (loaded by bun on this file system) never reach git or its hooks", () => {
+  for (const file of [".ENV", ".Env.Local", ".ENV.development"]) {
+    const { root, dir } = app();
+    const out = join(root, "seen");
+    writeFileSync(join(dir, file), dotenv(hook(root, out)));
+    const r = cli(dir, ["upgrade"]);
+    expect(r.stderr.toString()).toContain("no node_modules");
+    expect(existsSync(out)).toBe(false);
+  }
+}, 60_000);
+
+test("upgrade: keys named only in .env.example are not dropped from the real environment (bun never loads that file)", () => {
+  const { root, dir } = app();
+  const out = join(root, "seen");
+  const keys = hook(root, out);
+  writeFileSync(join(dir, ".env.example"), dotenv(keys));
+  const r = cli(dir, ["upgrade"], keys);
+  expect(r.stderr.toString()).toContain("no node_modules");
+  expect(readFileSync(out, "utf8")).toContain("ZS_SECRET_MARKER=leaked");
+}, 60_000);
+
 test("upgrade: the same keys in the real environment do reach git (the check above can see a leak)", () => {
   const { root, dir } = app();
   const out = join(root, "seen");
@@ -82,3 +105,31 @@ test("a new app: odd .env forms (export, colon, spaces, multi-line quotes, CRLF,
   expect(seen).toContain("PATH="); // the recorder ran and saw the real environment
   for (const k of keys) expect(seen.includes(`${k}=`)).toBe(false);
 }, 60_000);
+
+// bun children inherit the process's startup environment, not process.env, unless `env` is passed. A fresh bun gets the marker at startup, deletes it
+// (as dropDotenvKeys does) and starts `env` through spawnTracked: the child must not see it, and a key left in process.env must still arrive.
+test("spawnTracked: a child sees process.env, not the startup environment", () => {
+  const script = `import { spawnTracked } from ${JSON.stringify(join(import.meta.dir, "../../src/children"))};
+    delete process.env.ZS_STARTUP_ONLY;
+    console.log(await new Response(spawnTracked(["env"], { stdout: "pipe" }).stdout).text());`;
+  const r = Bun.spawnSync(["bun", "-e", script], { stdout: "pipe", stderr: "pipe", env: { ...process.env, ZS_STARTUP_ONLY: "leaked", ZS_KEPT: "kept" } });
+  const seen = r.stdout.toString();
+  expect(seen).toContain("ZS_KEPT=kept"); // positive control: the child ran and got process.env
+  expect(seen.includes("ZS_STARTUP_ONLY")).toBe(false);
+}, 60_000);
+
+// Guard: a spawn that forgets `env` silently brings the leak back (`ps` once did). Reads src/ as text, so it checks that the call's own arguments say
+// `env:`; it does not see a spawn built from a spread options object, an `env` that is `undefined`, or any other API (Bun.$, node:child_process are banned outright).
+test("src/: every Bun.spawn / Bun.spawnSync call passes env; no child_process, no Bun.$", () => {
+  for (const f of readdirSync(join(import.meta.dir, "../../src"), { recursive: true }) as string[]) {
+    if (!f.endsWith(".ts")) continue;
+    const text = readFileSync(join(import.meta.dir, "../../src", f), "utf8");
+    expect(text.includes("child_process"), `${f} imports child_process`).toBe(false);
+    expect(text.includes("Bun.$"), `${f} uses Bun.$`).toBe(false);
+    for (const m of text.matchAll(/Bun\.spawn(?:Sync)?\(/g)) {
+      let depth = 1, i = m.index! + m[0].length;
+      while (depth && i < text.length) depth += text[i] === "(" ? 1 : text[i] === ")" ? -1 : 0, i++;
+      expect(/\benv:/.test(text.slice(m.index!, i)), `${f}: ${text.slice(m.index!, m.index! + 40)} has no env:`).toBe(true);
+    }
+  }
+});

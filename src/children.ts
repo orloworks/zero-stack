@@ -19,7 +19,7 @@ export function spawnTracked<In extends Bun.SpawnOptions.Writable = "ignore", Ou
 export type Proc = { pid: number; ppid: number; id: string };
 
 function snapshot(): Proc[] {
-  return Bun.spawnSync(["ps", "-axo", "pid=,ppid=,lstart="]).stdout.toString().trim().split("\n").map((l) => {
+  return Bun.spawnSync(["ps", "-axo", "pid=,ppid=,lstart="], { env: process.env }).stdout.toString().trim().split("\n").map((l) => {
     const [pid, ppid, ...start] = l.trim().split(/\s+/);
     return { pid: +pid!, ppid: +ppid!, id: `${pid} ${start.join(" ")}` };
   });
