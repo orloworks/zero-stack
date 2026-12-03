@@ -4,7 +4,7 @@ zero-stack scaffolds a [Void](https://void.cloud) app for Cloudflare Workers: a 
 
 **Who it is for:** a developer who builds Void apps on Cloudflare and wants the same auth, billing and admin pieces in each one without copying them from the last app.
 
-**Why not a boilerplate:** a copied starter drifts from its source the day you edit it. A generated app keeps a `.zero-stack/` record of the version and flags it was made with, so `upgrade` merges a newer zero-stack into your edits, and `upgrade --add <add-on>` turns on an add-on you left off. `bun run ci:full` runs the local gate on a fixed list of permutations: each framework with every flag valid for it, a bare app, single-flag runs, named combinations and upgrade runs. No GitHub workflow runs it. This is a personal-first tool, published without support promises.
+**Why not a boilerplate:** a copied starter drifts from its source the day you edit it. A generated svelte app keeps a `.zero-stack/` record of the version and flags it was made with, so `upgrade` merges a newer zero-stack into your edits, and `upgrade --add <add-on>` turns on an add-on you left off. `bun run ci:full` runs the local gate on a fixed list of permutations: each framework with every flag valid for it, a bare app, single-flag runs, named combinations and upgrade runs. No GitHub workflow runs it. This is a personal-first tool, published without support promises.
 
 ## Requirements
 
@@ -32,7 +32,7 @@ bunx github:orloworks/zero-stack#vX.Y.Z my-app --auth --email --admin --yes
 
 Run it with no flags in a terminal and it prompts for the framework (default svelte) and each add-on. The target directory must be new or empty; on any failure a directory it created is deleted, and a pre-existing empty one is emptied. The CLI writes only inside that directory.
 
-In a terminal, after the scaffold it asks "Set up now?" (default yes): yes signs you in to Cloudflare, connects the app, runs the app's setup wizard and `bun run doctor`, then prints the agent handoff; no prints the handoff straight away. `--yes` turns every prompt off, as if there were no terminal.
+In a terminal, after the scaffold it asks "Set up now?" (default yes): yes signs you in to Cloudflare, connects the app, runs the app's setup wizard (if it has one) and `bun run doctor`, then prints the agent handoff; no prints the handoff straight away. `--yes` turns every prompt off, as if there were no terminal.
 
 ## Flags
 
@@ -54,8 +54,8 @@ A flag's prerequisites are turned on for you and the CLI prints a note for each 
 | `--payments` | `--auth` | svelte only | Stripe subscriptions through Better Auth's Stripe plugin: plans in `src/app/plans.ts`, a `/billing` page, a signed webhook, `requirePlan`, and `bun run stripe:seed` (sandbox only; refuses live keys) |
 | `--storage` | `--auth` | any | R2 per-user file routes (`/api/files/:name`) behind sign-in, purged on account deletion |
 | `--secrets infisical` | `--auth` | any | `bun run secrets:push` and `secrets:pull` between `.env` and the Infisical `dev` environment (see below) |
-| `--marketing` | `--admin`, `--turnstile` | svelte only | Mailing lists in `src/app/lists.ts`: a Turnstile-checked `/subscribe` page, a mailed confirmation link (`/confirm`), `/unsubscribe` and a one-click unsubscribe route. No marketing mail is sent yet |
-| `--stats` | `--admin` | svelte only | An admin Overview page (`/admin/overview`) with counts about the app (users, plus subscribers with `--marketing` and subscriptions with `--payments`), never names, emails or ids |
+| `--marketing` | `--admin`, `--turnstile` | svelte only | Mailing lists in `src/app/lists.ts`: a Turnstile-checked `/subscribe` page, a mailed link to `/confirm`, where only the Confirm button records consent, `/unsubscribe` and a one-click unsubscribe route. No marketing mail is sent yet |
+| `--stats` | `--admin` | svelte only | An admin Overview page (`/admin/overview`) with counts about the app (users, plus subscribers with `--marketing` and subscriptions with list-price monthly recurring revenue with `--payments`), never names, emails or ids; and `GET /api/stats`, which needs the `STATS_SECRET` secret |
 | `--deploy-workflow` | | svelte only | `.github/workflows/void-deploy.yml`: runs on a push to main or by hand, and `bun run verify` must pass before it deploys. The first deploy stays local |
 
 Other options: `--yes` (no prompts), and for `upgrade`, `--add <add-on>`. Each add-on documents itself in the generated `AGENTS.md`.
@@ -66,10 +66,10 @@ Apps use Void's own pages and routes. Meta-frameworks (SvelteKit, Nuxt, Astro, T
 
 A `create-void` app (vite-plus toolchain, sqlite starter, git) plus your chosen installers, `vp check --fix` applied, `trustedDependencies` for esbuild/workerd/sharp, and:
 
-- scripts `verify`, `test`, `db:reset`, and one `vi.mock`-based route test
+- scripts `verify`, `test`, `db:reset`, `doctor`, and one `vi.mock`-based route test
 - `AGENTS.md` with a Cloudflare routing block and the rule to run `verify` before finishing
 - `.mcp.json` with the Cloudflare Docs MCP
-- `.zero-stack/`, the record `upgrade` reads (commit it)
+- `.zero-stack/` (svelte apps only), the record `upgrade` reads (commit it)
 
 ## Before you deploy
 
@@ -91,7 +91,7 @@ A `create-void` app (vite-plus toolchain, sqlite starter, git) plus your chosen 
   auth base URL and trusted origin from the request origin.
 
 Every generated app also gets a setup guide for the flags that are on: a `## Setup` table in `AGENTS.md`, the full steps in
-`docs/setup.md`, and `scripts/setup-wizard.sh` for the human-only steps (sign-ins and typed allowlists). Each step says who
+`docs/setup.md`, and, when a step is human-only (sign-ins and typed allowlists), `scripts/setup-wizard.sh`. Each step says who
 can do it (Agent, Agent with browser, Human only) and a verify command. The wizard never prints what you type and can be re-run.
 
 ## `--secrets infisical`
@@ -140,7 +140,7 @@ bunx github:orloworks/zero-stack#vX.Y.Z upgrade
 bunx github:orloworks/zero-stack#vX.Y.Z upgrade --add payments
 ```
 
-The first moves the app to a newer zero-stack and replaces files you did not edit and merges upstream changes into files you did, leaving conflict markers where you and zero-stack changed the same line. The second also turns on a flag the app was made without. `docs/upgrading.md` has the details, how to undo it, and the manual method for older, react, vue and solid apps.
+The first moves the app to a newer zero-stack and replaces files you did not edit and merges upstream changes into files you did, leaving conflict markers where you and zero-stack changed the same line. The second also turns on an add-on the app was made without. `docs/upgrading.md` has the details, how to undo it, and the manual method for older, react, vue and solid apps.
 
 ## Development
 
