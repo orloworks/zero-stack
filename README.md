@@ -1,10 +1,10 @@
 # create-zero-stack
 
-zero-stack scaffolds a [Void](https://void.cloud) app for Cloudflare Workers: a svelte app with Tailwind, typed RPC and, as flags you choose, auth, email, Turnstile, invite-only sign-up, an admin area, Stripe subscriptions, mailing lists, R2 file storage, a stats page and a GitHub deploy workflow. It wraps `create-void` (pinned in `src/versions.ts`) and layers each flag on top as an installer.
+zero-stack scaffolds a [Void](https://void.cloud) app for Cloudflare Workers: a svelte app and, as flags you choose, Tailwind, typed zod RPC, auth, email, Turnstile, invite-only sign-up, an admin area, Stripe subscriptions, mailing lists, R2 file storage, a stats page and a GitHub deploy workflow. It wraps `create-void` (pinned in `src/versions.ts`) and layers each flag on top as an installer.
 
 **Who it is for:** a developer who builds Void apps on Cloudflare and wants the same auth, billing and admin pieces in each one without copying them from the last app.
 
-**Why not a boilerplate:** a copied starter drifts from its source the day you edit it. A generated app keeps a `.zero-stack/` record of the version and flags it was made with, so `upgrade` merges a newer zero-stack into your edits, and `upgrade --add <flag>` turns on a flag you left off. Every flag, and each flag combination, is scaffolded and checked end to end by the local gate (`bun run ci:full`); no GitHub workflow runs it. This is a personal-first tool, published without support promises.
+**Why not a boilerplate:** a copied starter drifts from its source the day you edit it. A generated app keeps a `.zero-stack/` record of the version and flags it was made with, so `upgrade` merges a newer zero-stack into your edits, and `upgrade --add <flag>` turns on a flag you left off. `bun run ci:full` runs the local gate on a fixed list of permutations: each framework with every flag valid for it, a bare app, single-flag runs, named combinations and upgrade runs. No GitHub workflow runs it. This is a personal-first tool, published without support promises.
 
 ## Requirements
 
@@ -14,7 +14,7 @@ zero-stack scaffolds a [Void](https://void.cloud) app for Cloudflare Workers: a 
 
 ## Quickstart
 
-The npm package `create-zero-stack` is not published yet (`npm view create-zero-stack version` returns 404). Run it from this repo at a release tag, using the latest tag from the [releases](https://github.com/orloworks/zero-stack/tags):
+The npm package `create-zero-stack` is not published yet. Run it from this repo at a release tag, using the latest tag from the [releases](https://github.com/orloworks/zero-stack/tags):
 
 ```sh
 bunx github:orloworks/zero-stack#vX.Y.Z my-app
@@ -24,7 +24,7 @@ bun dev
 
 Without `#<tag>` you get whatever is on `main`. Once the package is published, `bun create zero-stack my-app` will run the same CLI (`docs/release-checklist.md`).
 
-Pass flags to choose add-ons; every add-on flag needs `--framework svelte`, which is the default without a terminal:
+Pass flags to choose add-ons. Without a terminal, and with `--yes`, the framework is svelte unless you pass `--framework`. Most add-ons are svelte only (see the table), so leave `--framework` off for them:
 
 ```sh
 bunx github:orloworks/zero-stack#vX.Y.Z my-app --auth --email --admin --yes
