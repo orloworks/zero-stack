@@ -66,3 +66,19 @@ test("a new app: keys in the current folder's .env never reach the programs the 
     expect(seen.includes("ZS_SECRET_MARKER=leaked")).toBe(real);
   }
 }, 60_000);
+
+// The fix drops what node's parseEnv names; this pins that bun loads no key parseEnv misses, in the odd forms a hand-edited .env can hold.
+test("a new app: odd .env forms (export, colon, spaces, multi-line quotes, CRLF, lowercase) all stay out of the child", () => {
+  const root = mkTmp("zs-env-");
+  const out = join(root, "seen");
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin/node"), `#!/bin/sh\nenv > "${out}"\n`);
+  chmodSync(join(root, "bin/node"), 0o755);
+  const keys = ["ZS_EXPORT", "ZS_COLON", "ZS_SPACED", "ZS_MULTI", "ZS_AFTER_MULTI", "ZS_CRLF", "zs_lower", "ZS_BACKTICK", "ZS_INSIDE"];
+  writeFileSync(join(root, ".env"),
+    'export ZS_EXPORT=1\nZS_COLON: 1\n ZS_SPACED = 1\nZS_MULTI="a\nZS_INSIDE=1\nb"\nZS_AFTER_MULTI=1\nzs_lower=1\nZS_BACKTICK=`x\ny`\nZS_CRLF=1\r\n');
+  cli(root, ["fresh", "--yes"], { PATH: `${join(root, "bin")}:${process.env.PATH}` });
+  const seen = readFileSync(out, "utf8");
+  expect(seen).toContain("PATH="); // the recorder ran and saw the real environment
+  for (const k of keys) expect(seen.includes(`${k}=`)).toBe(false);
+}, 60_000);
