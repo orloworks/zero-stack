@@ -33,7 +33,7 @@ export const run: Run = async (cmd, cwd) => {
 
 // Void needs real Node on PATH even under bun; process.versions.node is unreliable under bun.
 export function preflight(): void {
-  const r = Bun.spawnSync(["node", "--version"]);
+  const r = Bun.spawnSync(["node", "--version"], { env: process.env });
   const m = r.exitCode === 0 && /^v(\d+)\.(\d+)/.exec(r.stdout.toString());
   const ok = m && (+m[1] === 24 ? +m[2] >= 22 : +m[1] === 26 ? +m[2] >= 12 : +m[1] > 26);
   if (!ok) throw new Error(`Node ${NODE_RANGE} required on PATH (found ${m ? m[0] : "none"}).`);

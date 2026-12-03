@@ -9,7 +9,7 @@ export function spawnTracked<In extends Bun.SpawnOptions.Writable = "ignore", Ou
   cmd: string[],
   opts: Bun.SpawnOptions.SpawnOptions<In, Out, Err> = {}, // Bun.spawn's own options (a PTY included)
 ): Subprocess<In, Out, Err> {
-  const p = Bun.spawn(cmd, { ...opts, detached: true });
+  const p = Bun.spawn(cmd, { env: process.env, ...opts, detached: true }) // explicit env: bun children inherit the startup environment, not process.env;
   children.add(p);
   void p.exited.then(() => children.delete(p));
   return p;
