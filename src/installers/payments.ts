@@ -18,6 +18,23 @@ export function installPayments(dir: string, config: Pick<Config, "admin">): voi
     Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS, SQLITE_TYPES); // tests/billing.test.ts runs on in-memory SQLite
     Object.assign(needKey(pkg, "scripts", "package.json"), { "stripe:seed": "bun scripts/stripe-seed.ts" });
   });
+  const viteConfig = "vite.config.ts";
+  editFile(dir, viteConfig, (s) =>
+    replaceAnchor(s, "plugins: [", String.raw`plugins: [
+    {
+      name: "zero-stack:stripe-sourcemap-warnings",
+      apply: (_, { command, mode }) => command === "build" || mode === "test",
+      configResolved({ logger }) {
+        // Stripe's ESM maps refer to source files that the package does not ship.
+        const missingStripeSources = /^Sourcemap for "[^"]*[/\\]node_modules[/\\]stripe[/\\]esm[/\\][^"]+" points to missing source files$/;
+        const warnOnce = logger.warnOnce.bind(logger);
+        logger.warnOnce = (message, options) => {
+          if (!missingStripeSources.test(message)) warnOnce(message, options);
+        };
+      },
+    },
+    `, viteConfig),
+  );
   // create-void's tsconfig `include` lists directories, so tsc (verify) skips scripts/ unless it is added (--secrets may have added it already).
   editJson(dir, "tsconfig.json", (ts) => {
     if (!Array.isArray(ts.include)) throw anchorError("include", "tsconfig.json");
