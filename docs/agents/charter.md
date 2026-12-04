@@ -41,7 +41,7 @@ The owner's recorded voice for unattended planning (`/autopilot plan --auto` and
 - The dogfood app (#98) reaches a deployed app with sign-up working in under 4 hours and a first test payment in under 8, and zero-stack causes fewer of its extra review and fix rounds than the app's own design does.
 - A paying test user in a Stripe sandbox can subscribe, change plan, cancel and delete their account, and the app's state matches Stripe's each time.
 - An app made with one release upgrades to the next with no conflict in its declaration files or its auth extension, and `bun run verify` passes afterwards.
-- No mail ever goes to an address that has not confirmed or that has unsubscribed, including part-way through a campaign; the gate proves it.
+- A list sends no mail except the confirmation mail: a subscriber whose consent is confirmed gets none, and one who unsubscribed gets none until they are added again; the gate proves it. Campaigns (#118) are not in v1.0; that ticket carries the proof that no campaign mail reaches an address that has not confirmed or that unsubscribes part-way through.
 
 ## Principles
 
@@ -58,7 +58,7 @@ Ranked; ties go to the more reversible option.
 
 - Stack: bun, Void on Cloudflare (no wrangler files), Better Auth, D1, R2. Infisical for secrets, optional in generated apps (`--secrets infisical`). zero-stack keeps no credential store of its own (ADR 0003). A new runtime dependency is a human-tier decision.
 - No new paid services without the owner. Stripe sandbox only in tests and dev.
-- Cloudflare's email service is transactional only: sign-up, reset, invite and list-confirmation mail may use it; marketing mail needs a provider the owner picks (#110).
+- Cloudflare's email service is transactional only: sign-up, reset, invite and list-confirmation mail may use it; marketing mail needs a second provider, and the owner picked AhaSend (#110, 2026-11-26).
 - Marketing mail follows the legal minimums: provable opt-in consent, a postal address in every message, a working unsubscribe link and the one-click unsubscribe header.
 - Local CI is the gate; GitHub CI is never dispatched by an agent. PRs open as drafts. One push per review round. While a run is active a guard blocks forced pushes, so a pushed branch merges main in and is never rebased.
 - Installers edit by anchored replace and fail hard on a missing anchor. The CLI writes only inside the target directory.
@@ -80,11 +80,11 @@ Everything under Won't; hosted services run by zero-stack; in-app purchase; team
 - **human:** a new runtime dependency or paid vendor (the marketing mail provider is one; the owner picks it from a comparison that includes AhaSend); pricing; anything that reaches real customers, including the first real send of any campaign; the real deploy and everything in the dogfood app's repo; entering or changing any secret; live Stripe; app-store submissions; lifting a Won't.
 - **merges (owner, 2026-11-24):** a PR that touches payments, the auth model, secrets handling or email consent merges without asking when all of these hold on its current head: the full matrix is green, the independent review is clean, and `/cso` is clean. The owner is told afterwards. If any of the three is missing or not clean, it waits.
 - **escalate:** the arbiter is low-confidence and the decision is hard to reverse → human.
-- **stop before build:** off. The email expansion's decisions were answered on 2026-11-24 (recommended answers accepted); only the campaign-send ticket (#118) waits, for the provider choice (#110).
+- **stop before build:** off. The email expansion's decisions were answered on 2026-11-24 (recommended answers accepted); the provider is chosen (#110, closed 2026-12-01); the campaign-send ticket (#118) is parked `post-mvp` because email-engine owns sending (owner, 2026-11-29).
 
 ## Wayfinder notes
 
-- Fog: whether Capacitor plugins and login cookies work on pages loaded from the deployed domain (#79's first ticket); whether web push can be sent from a Worker (#90's first ticket); whether a Svelte template renders to email HTML inside a Worker (#111); which provider sends the marketing mail (#110). The first two need a deployed app, so they wait on the dogfood app.
+- Fog: whether Capacitor plugins and login cookies work on pages loaded from the deployed domain (#79's first ticket); whether web push can be sent from a Worker (#90's first ticket); whether a Svelte template renders to email HTML inside a Worker (#111). The first two need a deployed app, so they wait on the dogfood app.
 - Order: the seam chain first (#101 → #103 → #102 → #104 → #105), then the email chain behind it, because both edit the same files.
 - Routes to avoid: a separate bundled mobile client (two UIs); Hotwire Native; Capacitor's `server.url` in release builds; queued or background cancel-on-delete; running one permutation where the full matrix is required; overwriting files on upgrade; a `src/zero/` folder move; counting a ticked box as consent without a confirmation mail; app-sent billing notices.
 

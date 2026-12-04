@@ -30,7 +30,7 @@
     },
     {
       "id": "no-unasked-mail",
-      "measure": "No mail ever goes to an address that has not confirmed or that has unsubscribed, including part-way through a campaign; the gate proves it.",
+      "measure": "A list sends no mail except the confirmation mail: a subscriber whose consent is confirmed gets none, and one who unsubscribed gets none until they are added again; the gate proves it. Campaigns (#118) are not in v1.0; that ticket carries the proof that no campaign mail reaches an address that has not confirmed or that unsubscribes part-way through.",
       "check": "bun scripts/gate.ts --framework svelte --marketing --account-deletion",
       "timeout": 1800
     }

@@ -2,6 +2,7 @@
 
 Scaffolder for Void (Cloudflare) apps. Read `SPEC.md` first; it is the source of truth.
 
+- A change that makes a sentence in `SPEC.md`, `README.md`, `GLOSSARY.md` or `docs/` false fixes that sentence in the same commit. Grep them for the feature's nouns before you finish.
 - Package manager: bun, single package.
 - Never create wrangler files or tell users to; Void generates the Worker config.
 - Before Cloudflare work, read `docs/cloudflare-routing.md` and `node_modules/void/docs/`.
