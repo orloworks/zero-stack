@@ -19,7 +19,7 @@ export function startFakeTurnstile() {
       try {
         body = (req.headers.get("content-type") ?? "").includes("json") ? JSON.parse(text) : Object.fromEntries(new URLSearchParams(text));
       } catch {
-        // unreadable: answered below as a missing secret
+        // unreadable: answered below as a missing token
       }
       const secret = typeof body.secret === "string" ? body.secret : "", response = typeof body.response === "string" ? body.response : "";
       calls.push({ secret, response });

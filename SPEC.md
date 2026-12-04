@@ -237,10 +237,11 @@ the Stripe redirects. Every scaffold page exports `head()` with its title, and t
   build-time schema pass does not throw (captcha then fails closed). Local `.env` gets the test
   secret. `env.ts` also declares the optional, test-only `TURNSTILE_VERIFY_URL` (#237): unset,
   both Turnstile checks call Cloudflare's siteverify; set, `turnstileVerifyUrl()` in the same
-  guard refuses it at startup unless its host is `localhost`, `127.0.0.1` or `[::1]` and the
+  guard throws unless its host is `localhost`, `127.0.0.1` or `[::1]` and the
   secret is a Cloudflare test secret, and `auth.ts` passes it to the captcha plugin as
-  `siteVerifyURLOverride`. A real secret is therefore only ever sent to Cloudflare. No setup
-  step puts the variable in production.
+  `siteVerifyURLOverride`. A refused value does not stop a build or a deploy (the build has no
+  server env): every request to the app then errors, which fails closed. A real secret is
+  therefore only ever sent to Cloudflare. No setup step puts the variable in production.
 - `--invite-only` (svelte): `auth.ts` gains a Better Auth `databaseHooks.user.create.before` part
   that throws `APIError("FORBIDDEN", { code: "SIGNUP_INVITE_ONLY", message: "Signups are
   invite-only right now." })` unless `signupAllowed(env.SIGNUP_ALLOWLIST, user.email)`. The

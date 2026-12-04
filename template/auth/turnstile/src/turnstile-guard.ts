@@ -20,8 +20,9 @@ export function turnstileSecret(secret: unknown, authUrl: unknown): string {
 }
 
 // TURNSTILE_VERIFY_URL points both Turnstile checks (the captcha plugin and the subscribe route) at a fake siteverify in tests. Unset, it is
-// undefined and Cloudflare's endpoint is used. Set, it throws at startup unless it is on this machine and the secret is a test secret, so a
-// real secret is only ever sent to Cloudflare and no other host can answer for it.
+// undefined and Cloudflare's endpoint is used. Set, it throws unless it is on this machine and the secret is a test secret, so a real secret
+// is only ever sent to Cloudflare and no other host can answer for it. Void builds the auth config for each request, so a refused value does
+// not stop a deploy: every request to the app then errors, which fails closed.
 export function turnstileVerifyUrl(url: unknown, secret: unknown): string | undefined {
   if (typeof url !== "string" || !url) return undefined;
   let host = "";

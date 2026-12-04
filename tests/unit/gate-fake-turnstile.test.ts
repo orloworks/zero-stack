@@ -33,6 +33,8 @@ test("the generated subscribe verifier accepts the fake's answers exactly as it 
   const { verifyTurnstile } = (await import(join(import.meta.dir, "../../template/marketing/svelte/src/turnstile-verify.ts"))) as {
     verifyTurnstile(token: string, secret: string, hostnames: string[], doFetch: typeof fetch, url: string): Promise<boolean>;
   };
+  const before = fake.calls.length;
   expect(await verifyTurnstile("token", PASS, ["app.test"], fetch, fake.url)).toBe(true);
   for (const secret of [FAIL, SPENT, "0x4AAAAAAAreal"]) expect(await verifyTurnstile("token", secret, ["app.test"], fetch, fake.url)).toBe(false);
+  expect(fake.calls.slice(before)).toHaveLength(4); // the answers came from the fake: Cloudflare gives the same ones online
 });
