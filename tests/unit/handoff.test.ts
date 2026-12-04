@@ -88,8 +88,9 @@ test("the first-deploy rule is word for word in the handoff, its prompt, and AGE
 });
 
 // The rule is its own paragraph in AGENTS.md. This test used to pin a sha256 of the whole file (#173's "only the rule changed" check); every PR
-// that edited AGENTS.md prose had to recompute it, which forced unrelated PRs into a stack (#229, #231, #232). AGENTS.md wording that matters is
-// asserted where it is owned (agent-files.test.ts, agents-ownership.test.ts, scaffold.test.ts, the gate's agents-format check).
+// that edited AGENTS.md prose had to recompute it, which forced unrelated PRs into a stack (#229, #231, #232). Nothing pins the whole file
+// now: sections with their own assertions (agent-files.test.ts, agents-ownership.test.ts, scaffold.test.ts) are covered; other prose, such as
+// the Setup intro, is not.
 test("AGENTS.md carries the first-deploy rule as a paragraph of its own", () => {
   const dir = mkTmp("zs-handoff-");
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
