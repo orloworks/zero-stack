@@ -13,3 +13,5 @@ Ownership (scaffold-owned or app-owned) is a label: it decides the notice at the
 ## Consequences
 
 The base copy is a few hundred KB committed in each app, stored as one file so the test runner, the linter and the type checker never see it. The stored format carries a format version so a later change can migrate it. Only svelte apps get the manifest and the base copy; react, vue and solid output is unchanged and those apps stay on `docs/upgrading.md`.
+
+Amended 2026-12-03 (#227): The app's root `CLAUDE.md` is the one exception to the three-way merge, with the upgrade adding the `AGENTS.md` import when needed.
