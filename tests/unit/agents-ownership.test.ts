@@ -6,13 +6,17 @@ import { scaffoldOwned } from "../../src/ownership";
 import { tmpMaker } from "./tmp";
 const mkTmp = tmpMaker();
 
-// The "Scaffold-owned files: ..." sentence of the generated AGENTS.md, as the code spans an agent reads (#219).
-const listed = (): string[] => {
+const generated = (): string => {
   const dir = mkTmp("zs-agents-own-");
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
   writeAgentFiles(dir, { name: "app", framework: "svelte", tailwind: false, shadcn: false, zodRpc: false, auth: true, marketing: true });
-  const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
+  return readFileSync(join(dir, "AGENTS.md"), "utf8");
+};
+
+// The "Scaffold-owned files: ..." sentence of the generated AGENTS.md, as the code spans an agent reads (#219).
+const listed = (): string[] => {
+  const text = generated();
   const start = text.indexOf("Scaffold-owned files:");
   const end = text.indexOf("Everything else is yours", start);
   expect(start).toBeGreaterThan(-1);
@@ -47,4 +51,18 @@ test("every folder or file the ownership rule matches is named in the generated 
     expect([p, scaffoldOwned(p)]).toEqual([p, true]);
     expect([p, entries.some((e) => covers(e, p))]).toEqual([p, true]);
   }
+});
+
+// #227: CLAUDE.md is the app's own (it carries the @AGENTS.md import and whatever the owner or another tool adds), so the upgrade never owns it.
+test("the generated AGENTS.md lists CLAUDE.md as app-owned, with the config files, and not as scaffold-owned (#227)", () => {
+  const text = generated();
+  const start = text.indexOf("Everything else is yours");
+  const end = text.indexOf("\n\nTo upgrade", start);
+  expect(start).toBeGreaterThan(-1);
+  expect(end).toBeGreaterThan(start);
+  const yours = text.slice(start, end);
+  expect([...yours.matchAll(/`([^`]+)`/g)].map((m) => m[1])).toContain("CLAUDE.md");
+  expect(yours).toMatch(/`CLAUDE\.md`[\s\S]{0,80}config files/);
+  expect(listed()).not.toContain("CLAUDE.md");
+  expect(scaffoldOwned("CLAUDE.md")).toBe(false);
 });
