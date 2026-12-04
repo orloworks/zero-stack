@@ -4,7 +4,7 @@
 // --keep-going runs the rest after a failure (for a red that looks like the machine, not the change); the run still exits 1.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { onTerminate, spawnTracked, terminating } from "../src/children";
 import { CREATE_VOID } from "../src/versions";
@@ -77,7 +77,8 @@ if (import.meta.main) {
       writeFileSync(greenFile, JSON.stringify(green, null, 2));
       status[p.name] = `passed (${secs}s)`;
     } else {
-      status[p.name] = `FAILED (${secs}s)`;
+      // The 1-minute load average goes with a failure: the machine-caused reds of 2026-12-03 came at loads of 39 to 105 (#233).
+      status[p.name] = `FAILED (${secs}s, load ${Math.round(loadavg()[0]!)})`;
       const why = `${out}\n${err}`.split("\n").find((l) => l.startsWith("gate failed:"));
       const killed = child.signalCode ? ` (killed by ${child.signalCode})` : "";
       console.error(`--- ${p.name} failed${killed}: ${why ?? "no 'gate failed:' line"} ---`);

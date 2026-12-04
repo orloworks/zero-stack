@@ -105,16 +105,20 @@ test("the attached runner finds void in node_modules/.bin and captures stdout on
 });
 
 // In a pseudo-terminal: --yes means no prompt at all (the directory is then required, as without a terminal); without it the CLI prompts.
-const inPty = async (args: string[]) => {
+// Returns when the CLI exits or, with `until`, as soon as that text is on screen (the CLI is then stopped; its code is null).
+// The 20s limit is for a loaded machine: a fixed 4s wait put this test within a second of bun's 5s default and failed a push at load 40.
+const inPty = async (args: string[], until?: string) => {
   let out = "";
   const p = Bun.spawn([process.execPath, "src/index.ts", ...args], {
     cwd: join(import.meta.dir, "../.."),
     terminal: { cols: 120, rows: 40, data(_t, d) { out += new TextDecoder().decode(d); } },
   });
-  const done = await Promise.race([p.exited, Bun.sleep(4000).then(() => null)]);
-  if (done === null) p.kill();
+  const limit = Date.now() + 20_000;
+  while (p.exitCode === null && Date.now() < limit && !(until && out.includes(until))) await Bun.sleep(50);
+  const code = p.exitCode;
+  if (code === null) p.kill();
   await p.exited;
-  return { code: done, out };
+  return { code, out };
 };
 
 test("in a terminal, --yes prompts for nothing; without it the CLI asks", async () => {
@@ -122,10 +126,10 @@ test("in a terminal, --yes prompts for nothing; without it the CLI asks", async 
   expect(yes.code).toBe(1);
   expect(yes.out).toContain("Usage: create-zero-stack");
   expect(yes.out).not.toContain("Project name");
-  const asked = await inPty([]);
+  const asked = await inPty([], "Project name");
   expect(asked.code).toBeNull(); // still waiting on the prompt
   expect(asked.out).toContain("Project name");
-});
+}, 45_000);
 
 test("an error inside guided init prints a note and the plain handoff instead of failing", async () => {
   const term: Term = async () => { throw new Error("spawn bash ENOENT"); };

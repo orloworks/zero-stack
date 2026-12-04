@@ -685,7 +685,8 @@ Local is the gate. No GitHub workflow on push or PR; the only workflow is a
 - `bun run ci:full` (before merge and publish): all permutations, at most 2 at once under
   `nice`, shared bun cache, scaffolds skipped when the hash of pins + template is
   unchanged. After a failure nothing new starts; `--keep-going` runs the rest (the run
-  still exits 1), and a SIGTERM or SIGINT stops new work either way.
+  still exits 1), and a SIGTERM or SIGINT stops new work either way. A failure's status
+  line carries the machine's 1-minute load average.
   The matrix (`scripts/matrix.ts`) is every framework with all its valid flags,
   bare, and solo runs per add-on: `svelte-auth`, `svelte-account-deletion`, `svelte-email`,
   `svelte-turnstile`, `svelte-invite-only`, `svelte-admin`, `svelte-admin-storage`, `svelte-admin-invite-only`, `svelte-marketing` (with `--account-deletion`), `svelte-upgrade-marketing` (the upgrade honesty scenario with the lists file edited), `svelte-upgrade-add` (add-ons turned on later with `upgrade --add`, #162), `svelte-payments` (with `--account-deletion`), `svelte-payments-admin`, `storage`, `svelte-storage-deletion`, `tailwind`, `zod-rpc`.
