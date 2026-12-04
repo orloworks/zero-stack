@@ -7,7 +7,7 @@ import { run } from "../../../src/pipeline";
 import { stepsFor } from "../../../src/setup";
 import { TRUSTED_DEPENDENCIES } from "../../../src/versions";
 import { openDb, sqliteFiles } from "../harness";
-import { agentsFormatCheck, agentsUnpaddedCheck } from "./agents-format";
+import { agentsFormatCheck, agentsUnpaddedCheck, claudeImportCheck } from "./agents-format";
 import type { Ctx } from "../shared";
 
 // Right after the scaffold, in every permutation (the --upgrade one included).
@@ -22,6 +22,7 @@ export function scaffoldChecks(ctx: Ctx): void {
     console.log(`gate: ${config.framework} has no ${RECORD_DIR}/ and no notice`);
   }
   agentsUnpaddedCheck(ctx); // #220
+  claudeImportCheck(app); // #227
 }
 
 // After `vp check` and `vp build`.
