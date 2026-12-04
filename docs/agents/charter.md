@@ -29,7 +29,7 @@ The owner's recorded voice for unattended planning (`/autopilot plan --auto` and
 
 ## Users and jobs
 
-- **The owner** scaffolds a new app, follows its setup guide, deploys it, and runs it from `/admin`. They upgrade an older app with `zero-stack upgrade` once it has a manifest, and with `docs/upgrading.md` for the one-time port before that. They write a campaign, test-send it to themselves, and trigger the real send.
+- **The owner** scaffolds a new app, follows its setup guide, deploys it, and runs it from `/admin`. They upgrade an older app with `zero-stack upgrade` once it has a manifest, and with `docs/upgrading.md` for the one-time port before that. Once campaigns ship (#118, `post-mvp`), they write a campaign, test-send it to themselves, and trigger the real send.
 - **A coding agent in a generated app** reads `AGENTS.md` and `docs/setup.md`, does every step marked for agents without ever seeing a secret value, runs `bun run doctor` to see what is left, and puts app changes in app-owned files.
 - **An end user of a generated app** signs up, pays, manages billing, uses paid features, joins and leaves a mailing list, and can delete their account.
 - **A subscriber with no account** joins a list from a form, confirms by email, and can leave with one click.
@@ -37,7 +37,7 @@ The owner's recorded voice for unattended planning (`/autopilot plan --auto` and
 ## Success measures
 
 - `bun run ci` and the full `ci:full` matrix are green on every merge, with the cache off before a release.
-- Every PR has a clean independent review; auth, payments, email and secrets changes also have a clean `/cso`.
+- Every PR has a clean independent review; auth, payments, email and secrets changes also have a clean `/security-review`.
 - The dogfood app (#98) reaches a deployed app with sign-up working in under 4 hours and a first test payment in under 8, and zero-stack causes fewer of its extra review and fix rounds than the app's own design does.
 - A paying test user in a Stripe sandbox can subscribe, change plan, cancel and delete their account, and the app's state matches Stripe's each time.
 - An app made with one release upgrades to the next with no conflict in its declaration files or its auth extension, and `bun run verify` passes afterwards.
@@ -78,7 +78,7 @@ Everything under Won't; hosted services run by zero-stack; in-app purchase; team
 - **agent:** naming, file layout, copy, test shape, a library already in the stack, gate and matrix changes that keep coverage, fixes for `dogfood` bugs that change no data model; in a generated app after the agent handoff, the first deploy of a brand-new app with no users to the owner's own Cloudflare account (owner, 2026-11-28). Every later deploy, live Stripe, real sends and custom domains stay human.
 - **panel:** new seams, data model and migrations in generated apps, a core user flow, ticket slicing, what a flag includes, which files are app-owned.
 - **human:** a new runtime dependency or paid vendor (the marketing mail provider is one; the owner picked AhaSend, #110); pricing; anything that reaches real customers, including the first real send of any campaign; the real deploy and everything in the dogfood app's repo; entering or changing any secret; live Stripe; app-store submissions; lifting a Won't.
-- **merges (owner, 2026-11-24):** a PR that touches payments, the auth model, secrets handling or email consent merges without asking when all of these hold on its current head: the full matrix is green, the independent review is clean, and `/cso` is clean. The owner is told afterwards. If any of the three is missing or not clean, it waits.
+- **merges (owner, 2026-11-24):** a PR that touches payments, the auth model, secrets handling or email consent merges without asking when all of these hold on its current head: the full matrix is green, the independent review is clean, and `/security-review` is clean. The owner is told afterwards. If any of the three is missing or not clean, it waits.
 - **escalate:** the arbiter is low-confidence and the decision is hard to reverse → human.
 - **stop before build:** off. The email expansion's decisions were answered on 2026-11-24 (recommended answers accepted); the provider is chosen (#110, closed 2026-12-01); the campaign-send ticket (#118) is parked `post-mvp` because email-engine owns sending (owner, 2026-11-29).
 

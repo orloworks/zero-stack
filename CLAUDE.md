@@ -38,7 +38,7 @@ Use only the owner listed for a job:
 - Build → implement-spec (implement for one ticket), with tdd
 - Code review → code-review · bugs → diagnosing-bugs · visual polish → /design-review
 - Testing the running app → /qa-only (report) or /qa (find and fix); not part of /autopilot build
-- Proof → the repo's verify-* skill and /pstack:blast-radius · security → /cso
+- Proof → the repo's verify-* skill and /pstack:blast-radius · security → /security-review
 - Ship (open or update a PR from a branch) → /ship. It bumps VERSION and CHANGELOG, opens the PR, and never merges.
 - Deploy (merge and release to production) → /land-and-deploy, which runs the repo's deploy script, then /canary
 - Inside /autopilot build, PRs come from implement-spec and merge through the merge gate. /ship is not called there.

@@ -9,7 +9,7 @@
     },
     {
       "id": "reviews-clean",
-      "measure": "Every PR has a clean independent review; auth, payments, email and secrets changes also have a clean `/cso`.",
+      "measure": "Every PR has a clean independent review; auth, payments, email and secrets changes also have a clean `/security-review`.",
       "check": "owner"
     },
     {

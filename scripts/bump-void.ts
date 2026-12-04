@@ -1,7 +1,7 @@
 // Keeps the create-void pin on the latest release.
 //   bun scripts/bump-void.ts          rewrite src/versions.ts to the latest create-void and print what moved underneath
 //   bun scripts/bump-void.ts --check  print one line when a newer create-void is out; never fails, silent when offline
-// A bump still needs `bun run ci:full` and a review (plus /cso when better-auth moved) before it merges.
+// A bump still needs `bun run ci:full` and a review (plus /security-review when better-auth moved) before it merges.
 import { createHash } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -30,7 +30,7 @@ export function bumpVersions(src: string, from: string, to: string, voidDeps: Re
   return out.replace(DEPS_LINE, `export const ADMIN_TEST_DEV_DEPS = { ${deps.join(", ")} };`);
 }
 
-// Dependencies whose range changed between two void releases, better-auth first (it decides whether /cso runs).
+// Dependencies whose range changed between two void releases, better-auth first (it decides whether /security-review runs).
 export function depChanges(before: Record<string, string>, after: Record<string, string>): string[] {
   const names = [...new Set([...Object.keys(before), ...Object.keys(after)])].sort((a, b) => Number(b === "better-auth") - Number(a === "better-auth") || a.localeCompare(b));
   return names.filter((n) => before[n] !== after[n]).map((n) => `${n}: ${before[n] ?? "(none)"} -> ${after[n] ?? "(removed)"}`);
@@ -89,7 +89,7 @@ if (import.meta.main) {
       console.log(`Pinned create-void ${latest} (was ${CREATE_VOID}).`);
       const changes = depChanges(before.dependencies ?? {}, after.dependencies ?? {});
       console.log(changes.length ? `void dependencies that moved:\n  ${changes.join("\n  ")}` : "No void dependency ranges moved.");
-      if (changes.some((c) => c.startsWith("better-auth:"))) console.log("better-auth moved: run /cso on the bump PR.");
+      if (changes.some((c) => c.startsWith("better-auth:"))) console.log("better-auth moved: run /security-review on the bump PR.");
       const stale = Bun.spawnSync(["git", "grep", "-l", "-E", `([vV]oid@|Void )[0-9]+\\.[0-9]+\\.[0-9]+`, "--", "docs/"], { cwd: join(import.meta.dir, "..") }).stdout.toString().trim();
       if (stale) console.log(`Docs that record facts checked against an older void (re-check what the bump touches):\n  ${stale.split("\n").join("\n  ")}`);
       // The pages to read before trusting those facts again: Void ships its docs in the package, so the change set is exact.
