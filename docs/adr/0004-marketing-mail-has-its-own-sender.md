@@ -11,9 +11,9 @@ Billing notices are the opposite case: Stripe already sends them, so the app sen
 ## Considered options
 
 - **Send marketing mail through `sendEmail` as well.** Rejected: against the service's terms, and it puts the app's sign-in mail at risk.
-- **Use the provider's own broadcast product and only sync subscribers to it.** Less code, but the consent records, the unsubscribe state and the list would live in a second place the app cannot read before it sends. Left for the owner to confirm with the provider choice.
+- **Use the provider's own broadcast product and only sync subscribers to it.** Less code, but the consent records, the unsubscribe state and the list would live in a second place the app cannot read before it sends. Rejected by the owner with the provider choice (#110): the app sends campaigns itself.
 - **An email rendering library (`better-svelte-email`).** Rejected for now: six runtime dependencies and an open issue about deploying to Cloudflare. Templates use Svelte's own server render if a probe shows it works in a Worker, else plain functions.
 
 ## Consequences
 
-Two mail providers to set up for an app that sends marketing mail, and a second secret. The provider is the owner's decision and is not made yet; this record becomes accepted when it is.
+Two mail providers to set up for an app that sends marketing mail, and a second secret. The provider is the owner's decision: AhaSend (#110, 2026-11-26). This record becomes accepted with the campaign-send ticket (#118).
