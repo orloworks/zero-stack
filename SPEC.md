@@ -40,13 +40,13 @@ tests/
 5. Apply installers by anchored string replace against the known generated output of the
    pinned version. A missing anchor is a hard error (caught by tests on every pin bump).
 6. Run `vp check --fix` in the new app: untouched `create-void` output fails its own
-   `vp check` on formatting in 11 files (see `docs/facts.md`). Re-test on every pin bump.
+   `vp check` on formatting in 11 files (see `docs/facts.md`). The app's formatter ignores `AGENTS.md` during this run. Re-test on every pin bump.
 7. Add `trustedDependencies: ["esbuild","workerd","sharp"]` to package.json (Void does
    not handle bun script approvals). Verified by the scaffold gate. Also write the `overrides`
    in `src/versions.ts` (empty since create-void 1.11.0; see `docs/facts.md`).
 8. Write the routing block into `AGENTS.md` and a `.mcp.json` with the Cloudflare Docs
    MCP (`https://docs.mcp.cloudflare.com/mcp`). Re-run `bun install` if deps changed.
-9. Svelte only (react, vue and solid output is unchanged, byte for byte, with three exceptions: #156, the `--shadcn` alias fix, which changes react's `vite.config.ts` (`--shadcn` is react only); create-void 1.12's lint config, which forced small edits to the react, vue and solid templates so their apps lint clean; and #144, a security fix that gives their sign-in and sign-up forms `method="post"`, so a submit before the page has loaded its script never puts the password in the URL). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
+9. Svelte only (react, vue and solid output is unchanged, byte for byte, with four exceptions: #156, the `--shadcn` alias fix, which changes react's `vite.config.ts` (`--shadcn` is react only); create-void 1.12's lint config, which forced small edits to the react, vue and solid templates so their apps lint clean; #144, a security fix that gives their sign-in and sign-up forms `method="post"`, so a submit before the page has loaded its script never puts the password in the URL; and #220, which adds `fmt: { ignorePatterns: ["/AGENTS.md"] }` to every framework's `vite.config.ts` and leaves `AGENTS.md` unformatted). The formatting run of step 6 happens last, after step 8 and the setup files; around it:
    before it, add the notice to every scaffold-owned file (`src/ownership.ts`: one path rule; a comment on line 1, on line 2 under a shebang, an HTML comment in a svelte or markdown file; none in JSON)
    and add `.zero-stack/upgrade-tmp` to the app's `.gitignore`; after it, write `.zero-stack/manifest.json` and `.zero-stack/base.json` (`src/manifest.ts`).
 
@@ -54,7 +54,7 @@ tests/
 
 - **Manifest** (`.zero-stack/manifest.json`): `formatVersion` (1), `zeroStack` (the version), `config` (exactly what `scaffold()` takes: name, framework, every flag) and
   `migrations` (sha256 of `db/migrations/*.sql` in name order, null with none). The SQL is byte-identical between two scaffolds; names, timestamps and the journal differ, so only the SQL is hashed (`docs/facts.md`).
-- **Base copy** (`.zero-stack/base.json`): every generated file by path as `{ mode, encoding, content }` (`utf8`, or `base64` for binary), as zero-stack wrote it after formatting.
+- **Base copy** (`.zero-stack/base.json`): every generated file by path as `{ mode, encoding, content }` (`utf8`, or `base64` for binary), as it appears on disk after the formatter runs. `AGENTS.md` is stored as written, unformatted.
   One fixed skip list (`skipped` in `src/manifest.ts`): `.env` and `.env.*`, `node_modules`, `.git`, `dist`, `.void`, `.void-wrangler.jsonc`, `.wrangler`, `.cloudflare`,
   `bun.lock`, `db/migrations`, `*.tsbuildinfo`, `.DS_Store`, and `.zero-stack/` itself. Both files are `JSON.stringify(_, null, 2)` so `vp check` (which scans the folder) passes.
 - **Ownership** (`scaffoldOwned` in `src/ownership.ts`): scaffold-owned are `auth.ts`, `src/` except `src/app/`, `pages/admin/` except `layout.svelte`, `routes/admin/`,

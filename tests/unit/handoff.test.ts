@@ -94,8 +94,9 @@ test("the first-deploy rule is word for word in the handoff, its prompt, and AGE
 // routes/api/stats.ts entry, and #192's marketing sentence in it, and #141's "Name the data controller" setup step, "Privacy and terms drafts" section,
 // src/app/legal.ts entry and displayPrice sentence, and #191's "Payments in the stats" subsection, and #164's "Scheduled jobs" section, its marketing purge sentence and its crons/ entry, and #139's "Sign-in on another page" section, and #114's "Admin Subscribers page" marketing bullet, and #115's "Subscribe form on another site" bullet, the Subscribe form bullet's hostname clause and the "Add the other site's hostname" setup row, and #117's "Sign-up checkbox" and "Account page: Email preferences" bullets and the edits to the marketing intro and the invariant bullet (strip all of them and the hash is 16e6c03d…, the pre-#173 value).
 // And #162's `--add` sentence in the upgrading paragraph.
+// And #219's `routes/api/lists/` entry in the scaffold-owned list.
 // Pins #173's 'only the rule changed' check: when AGENTS.md copy changes on purpose, recompute this from the new text.
-const PRE_RULE = "1c9f42dfcd03a681a78a0279e9d99eab2fe5566136161939694173dbf439b2c8";
+const PRE_RULE = "17546d7262d9496ca059583d71851281cc8f521eb5e0ea262ca93970ef9ced21";
 test("AGENTS.md differs from its pre-#173 text only by the rule and its blank line", () => {
   const dir = mkTmp("zs-handoff-");
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");

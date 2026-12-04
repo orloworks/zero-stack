@@ -30,6 +30,15 @@ issues found in 11 files" (AGENTS.md, package.json, pages/*, db/*, configs...).
 `vp check --fix` fixes all of them and lint is clean. The pipeline therefore runs
 `vp check --fix` once after the install. Re-verify on every pin bump.
 
+## Root `AGENTS.md` formatter ignore (Svelte probe, 2026-12-03, #220)
+
+The app's `vite.config.ts` sets `fmt.ignorePatterns` to `["/AGENTS.md"]`.
+The leading slash anchors the pattern at the folder containing `vite.config.ts`, so it skips only the root `AGENTS.md`.
+In a fresh Svelte scaffold, `vp check --fix` padded tables in `docs/sub/AGENTS.md`, `NOTES.md` and `docs/OTHER.md`
+and left the root `AGENTS.md` byte-identical.
+See the installed `node_modules/vite-plus/docs/config/fmt.md` (Vite+ 1.8.0) for the `fmt.ignorePatterns` example
+and `node_modules/oxfmt/configuration_schema.json` (Oxfmt 0.79.0) for the gitignore-style matching rules.
+
 ## Dev server
 
 `vp dev` listens on `localhost` (check with `http://localhost:<port>/`, not 127.0.0.1).
