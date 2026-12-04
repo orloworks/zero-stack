@@ -6,7 +6,7 @@ import { validateFlags } from "../../src/flags";
 
 const cfg = (o: object = {}) => validateFlags({ name: "app", framework: "svelte", ...o }).config;
 
-test("Turnstile-only output is byte-identical to the file the template used to copy", () => {
+test("Turnstile-only output is byte-identical to the fixture: the file the template used to copy, plus #237's test-only TURNSTILE_VERIFY_URL", () => {
   expect(composeEnvTs(cfg({ turnstile: true }))).toBe(readFileSync(join(import.meta.dir, "fixtures/turnstile-env.ts.txt"), "utf8"));
 });
 

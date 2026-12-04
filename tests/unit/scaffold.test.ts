@@ -493,8 +493,13 @@ test("svelte --turnstile wires captcha in auth.ts, the helper, the guard, widget
   const read = (f: string) => readFileSync(join(dir, f), "utf8");
   const auth = read("auth.ts");
   for (const t of ['from "better-auth/plugins"', 'provider: "cloudflare-turnstile"', "turnstileSecret(env.TURNSTILE_SECRET_KEY, env.BETTER_AUTH_URL)", "{ defaults, env }"]) expect(auth).toContain(t);
+  // #237: the test-only verify URL goes through the guard, with the secret, and the guard is imported.
+  expect(auth).toContain("siteVerifyURLOverride: turnstileVerifyUrl(env.TURNSTILE_VERIFY_URL, env.TURNSTILE_SECRET_KEY) })");
+  expect(auth).toContain('import { turnstileSecret, turnstileVerifyUrl } from "./src/turnstile-guard";');
   expect(read("env.ts")).toContain('VITE_TURNSTILE_SITE_KEY: string().default("1x00000000000000000000AA")');
+  expect(read("env.ts")).toContain("  TURNSTILE_VERIFY_URL: string().optional(),\n");
   expect(read(".env")).toContain("TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA");
+  expect(read(".env")).not.toContain("TURNSTILE_VERIFY_URL"); // a new app calls Cloudflare; only a test sets it
   for (const f of ["src/lib/turnstile.ts", "src/turnstile-guard.ts", "tests/turnstile.test.ts", "tests/turnstile-guard.test.ts"]) expect(existsSync(join(dir, f))).toBe(true);
   for (const [file, server] of [["src/lib/SignInForm.svelte", "src/lib/auth-form.ts"], ...["sign-up", "forgot-password"].map((p) => [`pages/${p}.svelte`, `pages/${p}.server.ts`])] as const) {
     const p = read(file);

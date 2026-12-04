@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { killChildren, spawnTracked } from "../../src/children";
 import { signupAllowed } from "../../template/auth/invite-only/src/signup-allowlist";
 import { editEnv } from "./env";
+import { startFakeTurnstile } from "./fake-turnstile";
 import { firstLink, linkByPath, mailIds } from "./inbox";
 
 // Request cookie header from a response's Set-Cookie headers.
@@ -75,7 +76,16 @@ export function createHarness(o: { app: string; vp: string; turnstile: boolean; 
     probe.stop(true);
     return p;
   };
+  // An app with Turnstile is pointed at a local fake siteverify (fake-turnstile.ts), started once. Checks rewrite `.env` between restarts and the
+  // secrets checks replace it, so every start makes sure the line is there.
+  let fakeTurnstile: ReturnType<typeof startFakeTurnstile> | undefined;
+  const useFakeTurnstile = () => {
+    const { url } = (fakeTurnstile ??= startFakeTurnstile());
+    const env = readFileSync(envFile, "utf8");
+    if (!env.includes(`TURNSTILE_VERIFY_URL=${url}\n`)) writeFileSync(envFile, editEnv(env, { TURNSTILE_VERIFY_URL: url }));
+  };
   const startOnce = async () => {
+    if (o.turnstile) useFakeTurnstile();
     const port = freePort();
     const dev = spawnTracked([vp, "dev", "--port", String(port), "--strictPort"], {
       cwd: app, stdio: ["ignore", "inherit", "inherit"],
@@ -237,6 +247,7 @@ export function createHarness(o: { app: string; vp: string; turnstile: boolean; 
   return {
     app, envFile,
     get address() { return here; },
+    get fakeTurnstileCalls() { return fakeTurnstile?.calls.length ?? 0; },
     start, restart,
     request, authPost,
     eachDb, findDb, withDb, hasUser, onUser, idOf,

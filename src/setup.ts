@@ -79,7 +79,8 @@ export const STEPS: Step[] = [
       const inf = c.secrets ? ` { printf 'TURNSTILE_SECRET_KEY='; ${sec}; printf '\\n'; } | infisical secrets set --file /dev/stdin --env=prod --silent; infisical secrets set "VITE_TURNSTILE_SITE_KEY=$(${key})" --env=prod --silent;` : "";
       return `\`out=$(cf turnstile widgets create --body '{"name":"<app-name>","domains":["<app-host>"],"mode":"managed"}') && { ${sec} | void secret put TURNSTILE_SECRET_KEY || echo "put failed: rotate the secret, do not create another widget" >&2;${inf} ${key}; }\`${c.secrets ? " With Infisical, the secret and the site key also go in Infisical `prod` (done above), so the production route's `infisical run` exposes `VITE_TURNSTILE_SITE_KEY` to the build." : ""}`;
     },
-    verify: `${SECRET_LIST} TURNSTILE_SECRET_KEY`, covers: ["TURNSTILE_SECRET_KEY", "VITE_TURNSTILE_SITE_KEY"],
+    // TURNSTILE_VERIFY_URL is test-only and never goes to production; it rides here as STRIPE_API_URL rides on the sandbox step.
+    verify: `${SECRET_LIST} TURNSTILE_SECRET_KEY`, covers: ["TURNSTILE_SECRET_KEY", "VITE_TURNSTILE_SITE_KEY", "TURNSTILE_VERIFY_URL"],
   },
   {
     id: "turnstile-other-site", on: (c) => !!c.marketing, title: "Add the other site's hostname to the Turnstile widget", who: "agent",

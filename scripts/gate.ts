@@ -93,6 +93,9 @@ try {
       const { port } = await firstDevChecks(ctx);
       await legalChecks(ctx, { port });
       const invited = await authChecks(ctx, { port });
+      // Positive control for the fake siteverify (#237): if the app did not use TURNSTILE_VERIFY_URL it called Cloudflare, and the gate would pass while depending on the network.
+      if (config.turnstile && !ctx.h.fakeTurnstileCalls) throw new Error("turnstile: the auth checks ran and the fake siteverify got no call; the app is not using TURNSTILE_VERIFY_URL");
+      if (config.turnstile) console.log(`gate: turnstile: the app verified ${ctx.h.fakeTurnstileCalls} tokens against the local fake siteverify`);
       await formsChecks(ctx, { port });
       await allowlistChecks(ctx, invited);
       await adminChecks(ctx);

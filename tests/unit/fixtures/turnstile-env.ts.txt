@@ -1,8 +1,10 @@
 import { defineEnv, string } from "void/env";
 
 // The site key is public (it is embedded in the browser bundle); builds ignore VITE_* from .env, so the default below is what ships
-// unless the build shell sets it. It is Cloudflare's always-pass test key. The secret has no default.
+// unless the build shell sets it. It is Cloudflare's always-pass test key. The secret has no default. TURNSTILE_VERIFY_URL is for tests only
+// (a fake siteverify); src/turnstile-guard.ts refuses it unless it points at localhost and the secret is a test secret.
 export default defineEnv({
   TURNSTILE_SECRET_KEY: string(),
   VITE_TURNSTILE_SITE_KEY: string().default("1x00000000000000000000AA"),
+  TURNSTILE_VERIFY_URL: string().optional(),
 });
