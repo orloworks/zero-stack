@@ -22,6 +22,7 @@ import { legalChecks } from "./gate/checks/legal";
 import { marketingChecks } from "./gate/checks/marketing";
 import { paymentsChecks } from "./gate/checks/payments";
 import { secretsChecks } from "./gate/checks/secrets";
+import { sourcemapChecks } from "./gate/checks/sourcemap-warnings";
 import { statsChecks } from "./gate/checks/stats";
 import { scaffoldChecks, staticChecks } from "./gate/checks/static";
 import { addGate, baselineGate, upgradeGate } from "./gate/checks/upgrade";
@@ -74,6 +75,7 @@ try {
     deployWorkflowChecks(ctx);
     if (hasSeq(["--emptied"])) { // gate-only flag (run by `bun run ci`): every declared list emptied still verifies; replaces the build and HTTP checks
       await emptiedGate(ctx);
+      if (config.payments) await sourcemapChecks(ctx);
     } else if (hasSeq(["--upgrade"])) { // gate-only flag (matrix entry svelte-upgrade): the honesty test replaces the HTTP checks
       await upgradeGate(ctx);
       rmSync(root, { recursive: true, force: true }); // process.exit skips the finally below; nothing else is running
