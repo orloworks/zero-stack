@@ -41,6 +41,11 @@ it("passes only on success true, and posts the secret and token to siteverify", 
   const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
   expect(url).toBe("https://challenges.cloudflare.com/turnstile/v0/siteverify");
   expect(String(init.body)).toBe("secret=secret&response=token");
+  // The test-only TURNSTILE_VERIFY_URL (checked by turnstileVerifyUrl) replaces the endpoint; undefined keeps Cloudflare's.
+  const fake = solved("app.test");
+  expect(await verifyTurnstile("token", "secret", HOSTS, fake, "http://127.0.0.1:8787/siteverify")).toBe(true);
+  expect(await verifyTurnstile("token", "secret", HOSTS, fake, undefined)).toBe(true);
+  expect(fake.mock.calls.map((c) => (c as unknown as [string])[0])).toEqual(["http://127.0.0.1:8787/siteverify", "https://challenges.cloudflare.com/turnstile/v0/siteverify"]);
   expect(await verifyTurnstile("token", "secret", HOSTS, answer({ success: false }))).toBe(false);
   expect(await verifyTurnstile("token", "secret", HOSTS, answer({ success: "true" }))).toBe(false);
   expect(await verifyTurnstile("token", "secret", HOSTS, answer({}))).toBe(false);

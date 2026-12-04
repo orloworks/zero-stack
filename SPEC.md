@@ -235,7 +235,12 @@ the Stripe redirects. Every scaffold page exports `head()` with its title, and t
   the `x-captcha-response` header. `src/turnstile-guard.ts` makes `auth.ts` refuse a test secret
   when `BETTER_AUTH_URL` is not localhost, and returns an empty secret when none is set so the
   build-time schema pass does not throw (captcha then fails closed). Local `.env` gets the test
-  secret.
+  secret. `env.ts` also declares the optional, test-only `TURNSTILE_VERIFY_URL` (#237): unset,
+  both Turnstile checks call Cloudflare's siteverify; set, `turnstileVerifyUrl()` in the same
+  guard refuses it at startup unless its host is `localhost`, `127.0.0.1` or `[::1]` and the
+  secret is a Cloudflare test secret, and `auth.ts` passes it to the captcha plugin as
+  `siteVerifyURLOverride`. A real secret is therefore only ever sent to Cloudflare. No setup
+  step puts the variable in production.
 - `--invite-only` (svelte): `auth.ts` gains a Better Auth `databaseHooks.user.create.before` part
   that throws `APIError("FORBIDDEN", { code: "SIGNUP_INVITE_ONLY", message: "Signups are
   invite-only right now." })` unless `signupAllowed(env.SIGNUP_ALLOWLIST, user.email)`. The
@@ -515,7 +520,7 @@ the form on another site #115 and the sign-up checkbox and the Account page's Em
   verified user's own choice (the Account page, #117), reaches `confirmed`; a request for a confirmed address changes and mails nothing; only `confirmed` may
   receive. Invariant, in the module and tested: every way of adding an address needs a confirmation from that inbox before any marketing mail goes to it.
 - **Joining.** `pages/subscribe.svelte` posts to `POST /api/lists/subscribe` (a route handler: the app's own origin or one in `FORM_ORIGINS`; a missing or other Origin is 403, through `requireSameOrigin(c, also)`). The server checks the Turnstile token itself (`src/turnstile-verify.ts`: header `x-captcha-response` or the form field `cf-turnstile-response`; an empty token is refused before Cloudflare is
-  called, because the test secret passes anything; no secret, a network error, anything but `success: true`, or a reported `hostname` other than the posting origin's fails closed; only the always-pass test secret, which reports `example.com` for every token and is refused off localhost, may report that host). After the Turnstile and input checks the answer is always an immediate 200 "Check your inbox to confirm"
+  called, because the test secret passes anything; no secret, a network error, anything but `success: true`, or a reported `hostname` other than the posting origin's fails closed; only the always-pass test secret, which reports `example.com` for every token and is refused off localhost, may report that host; the endpoint is Cloudflare's unless the test-only `TURNSTILE_VERIFY_URL` passes `turnstileVerifyUrl()`). After the Turnstile and input checks the answer is always an immediate 200 "Check your inbox to confirm"
   for any address (400 for a bad address, an unknown list or a failed check); the claim and the mail run after the response (`waitUntil`, through `src/lib/after-response.ts`), so neither the status nor the timing depends on who is
   subscribed, and a send failure is logged, not answered. The address (lower-cased; no `<>,;"`) gets one mail per ten minutes whichever list it is for, and the app at most 100 an hour. Both are claimed with conditional
   writes before mailing, in this order: `subscriber.last_mail_at`, then a slot in `mail_ceiling` (a counter per clock hour, so the ceiling counts real sends, and a hit is logged), then the consent row; a claim that fails gives back
@@ -696,7 +701,13 @@ Local is the gate. No GitHub workflow on push or PR; the only workflow is a
   revoked, migration present, `.env` gitignored; `--email` reset mail in the dev inbox, link,
   new password signs in, bad or used token rejected, earlier sessions revoked;
   `--turnstile` sign-up, sign-in (and reset) refused without a token, accepted with the dummy
-  token; `--invite-only` @example.com admitted (any case) with no session and no kept password
+  token. The gate makes no live Turnstile call (#237): the harness starts a local fake siteverify
+  (`scripts/gate/fake-turnstile.ts`, which answers as Cloudflare does for its three test secrets,
+  for the captcha plugin's JSON body and the subscribe route's form body) and writes
+  `TURNSTILE_VERIFY_URL` into `.env` before every dev-server start; after the auth checks the
+  gate fails unless the fake received a call, and the marketing checks fail unless a subscribe
+  with a token reached it and one without did not, so an app that ignored the variable cannot pass;
+  `--invite-only` @example.com admitted (any case) with no session and no kept password
   until the dev-inbox set-password link is followed; in both orders (attacker first, owner
   first) a raw-API attacker's password P is refused, each address gets one set-password
   mail while its link is live (wrong-password, cross-origin and no-name requests add none),

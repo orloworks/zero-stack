@@ -5,9 +5,10 @@ export type EnvPart = { comment?: string; keys: string[] };
 
 const TURNSTILE: EnvPart = {
   comment: `// The site key is public (it is embedded in the browser bundle); builds ignore VITE_* from .env, so the default below is what ships
-// unless the build shell sets it. It is Cloudflare's always-pass test key. The secret has no default.
+// unless the build shell sets it. It is Cloudflare's always-pass test key. The secret has no default. TURNSTILE_VERIFY_URL is for tests only
+// (a fake siteverify); src/turnstile-guard.ts refuses it unless it points at localhost and the secret is a test secret.
 `,
-  keys: ["TURNSTILE_SECRET_KEY: string(),", 'VITE_TURNSTILE_SITE_KEY: string().default("1x00000000000000000000AA"),'],
+  keys: ["TURNSTILE_SECRET_KEY: string(),", 'VITE_TURNSTILE_SITE_KEY: string().default("1x00000000000000000000AA"),', "TURNSTILE_VERIFY_URL: string().optional(),"],
 };
 
 const INVITE_ONLY: EnvPart = { keys: ["SIGNUP_ALLOWLIST: string(),"] };

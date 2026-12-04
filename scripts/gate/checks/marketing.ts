@@ -83,13 +83,16 @@ export async function marketingChecks(ctx: Ctx): Promise<void> {
 
     // 2. Subscribe: no Turnstile token is refused before anything is written; the answer is the same for a new, pending, confirmed and unsubscribed address.
     const ann = addr("ann");
+    const verified = h.fakeTurnstileCalls; // #237: the route's own verifier must use the gate's fake siteverify, like the captcha plugin
     const noToken = await subscribe(ann, { captcha: false });
     check(noToken.status === 400, `a subscribe with no Turnstile token -> ${noToken.status}, expected 400`);
+    check(h.fakeTurnstileCalls === verified, "a subscribe with no Turnstile token reached siteverify");
     for (const [what, origin] of [["no Origin", "none"], ["a foreign Origin", { foreign: "https://evil.example" }]] as const) {
       const r = await subscribe(ann, { origin });
       check(r.status === 403, `a subscribe with ${what} -> ${r.status}, expected 403 (no other origin is declared yet)`);
     }
     check((await subscribe(ann, { list: "nope" })).status === 400 && (await subscribe("not-an-email")).status === 400, "a subscribe for an unknown list or a bad address was not 400");
+    check(h.fakeTurnstileCalls > verified, "a subscribe with a token did not reach the fake siteverify; the subscribe route is not using TURNSTILE_VERIFY_URL");
     await Bun.sleep(500);
     check(!consent(ann).length && !(await mails(ann)).length, "a refused subscribe wrote a row or mailed");
     const first = await subscribe(ann);
