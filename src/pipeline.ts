@@ -19,7 +19,7 @@ import { installStats } from "./installers/stats";
 import { installTailwind } from "./installers/tailwind";
 import { installZodRpc } from "./installers/zod-rpc";
 import { CREATE_VOID, NODE_RANGE, OVERRIDES, SVELTE_CHECK, TRUSTED_DEPENDENCIES } from "./versions";
-import { anchorError, editJson, needKey } from "./anchor";
+import { anchorError, editFile, editJson, needKey, replaceAnchor } from "./anchor";
 import { onTerminate, spawnTracked, terminating } from "./children";
 
 export type Run = (cmd: string[], cwd: string) => Promise<void>;
@@ -70,6 +70,10 @@ function addAppScripts(targetDir: string, config: Config): void {
   const agents = join(targetDir, "AGENTS.md");
   if (!readFileSync(agents, "utf8").includes("<!--/injected-by-void-->")) throw anchorError("<!--/injected-by-void-->", "AGENTS.md");
   appendFileSync(agents, VERIFY_BLOCK);
+  // Keep the agent block's tables as written in both the scaffold and later `vp check --fix` runs.
+  const vite = "vite.config.ts";
+  const configOpen = "export default defineConfig({";
+  editFile(targetDir, vite, (s) => replaceAnchor(s, configOpen, `${configOpen}\n  fmt: { ignorePatterns: ["/AGENTS.md"] },`, vite));
   const template = join(dirname(fileURLToPath(import.meta.url)), "../template");
   cpSync(join(template, "tests"), join(targetDir, "tests"), { recursive: true });
   // #167: the example test-only route (react, vue and solid stay as v0.1).
@@ -120,7 +124,7 @@ export async function scaffold(config: Config, targetDir: string, exec: Run = ru
     await exec([process.execPath, "install"], targetDir);
     // Leaves the auth migration generated, not applied to any database.
     if (config.auth) await exec([join(targetDir, "node_modules/.bin/void"), "db", "generate"], targetDir);
-    writeAgentFiles(targetDir, config); // before vp check so the block gets formatted too
+    writeAgentFiles(targetDir, config);
     writeSetupFiles(targetDir, config);
     // Svelte apps record what they were made from (react, vue and solid stay as v0.1): the notice goes on before formatting, the record after it.
     const record = config.framework === "svelte";

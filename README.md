@@ -71,6 +71,7 @@ A `create-void` app (vite-plus toolchain, sqlite starter, git) plus your chosen 
 
 - scripts `verify`, `test`, `db:reset`, and one `vi.mock`-based route test
 - `AGENTS.md` with a Cloudflare routing block and the rule to run `verify` before finishing
+- `CLAUDE.md` with an `@AGENTS.md` import for Claude Code
 - `.mcp.json` with the Cloudflare Docs MCP
 
 ## Before you deploy

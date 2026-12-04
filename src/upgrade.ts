@@ -5,6 +5,7 @@ import { type BaseCopy, badPath, bytesOf, FORMAT_VERSION, type Manifest, RECORD_
 import { type Run, run, scaffold } from "./pipeline";
 import { onTerminate } from "./children";
 import { editInstead, scaffoldOwned } from "./ownership";
+import { AGENTS_IMPORT, importsAgents } from "./claude-import";
 
 const GUIDE = "https://github.com/orloworks/zero-stack/blob/main/docs/upgrading.md";
 const git = (cwd: string, args: string[]) => Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
@@ -79,6 +80,9 @@ function decide(dir: string, root: string, scratch: string, path: string, base: 
   // Only a replaced or added file takes the new version's mode; a merged one keeps the app's.
   const put = (bytes: Buffer, line: string, conflict?: true, chmod = false): Plan => ({ path, line, write: { bytes, mode: chmod ? next!.mode : undefined }, conflict });
   if (!mine) return base && was!.equals(now) ? null : base ? { path, line: `skipped ${path} (you deleted it; the new version changed it)` } : put(now, `added ${path}`, undefined, true);
+  // This app-owned file only needs the import. Preserve its original bytes and mode.
+  if (path === "CLAUDE.md")
+    return importsAgents(mine.toString("utf8"), dir) ? null : put(Buffer.concat([Buffer.from(AGENTS_IMPORT), mine]), `added @AGENTS.md import to ${path}`);
   if (was?.equals(now) || mine.equals(now)) return null;
   if (was?.equals(mine)) return put(now, `replaced ${path}`, undefined, true);
   if (base?.encoding === "base64" || next.encoding === "base64" || !Buffer.from(mine.toString("utf8"), "utf8").equals(mine))

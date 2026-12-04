@@ -55,6 +55,28 @@ test("re-running replaces the block in place and keeps surrounding text", async 
   expect(out).toContain("\ntail\n");
 });
 
+// #227: Claude Code reads AGENTS.md only when a CLAUDE.md imports it, so every app that gets an AGENTS.md gets a CLAUDE.md that does.
+test.each(["react", "vue", "solid", "svelte"] as const)("#227 a %s app gets an app-owned CLAUDE.md that imports AGENTS.md, with a one-line why", async (framework) => {
+  const dir = join(tmp(), "app");
+  await scaffold({ name: "app", framework, tailwind: false, shadcn: false, zodRpc: false, auth: false }, dir, fake(dir));
+  const claude = readFileSync(join(dir, "CLAUDE.md"), "utf8");
+  expect(claude).toMatch(/^@AGENTS\.md[ \t]*$/m); // its own line, outside any code
+  expect(claude).not.toContain("```");
+  expect(claude).toMatch(/^<!--[^\n]*-->[ \t]*$/m); // the one-line comment saying why
+  expect(claude).not.toContain("zero-stack:routing"); // AGENTS.md stays the one place for the rules
+  expect(claude).not.toContain("Scaffold-owned by zero-stack"); // the app's file, not one the upgrade maintains
+});
+
+test("#227 re-running the agent-file writer leaves the app's own CLAUDE.md byte for byte", async () => {
+  const dir = join(tmp(), "app");
+  await scaffold({ name: "app", framework: "react", tailwind: false, shadcn: false, zodRpc: false, auth: false }, dir, fake(dir));
+  const mine = Buffer.from("# Mine  \r\n\r\n@AGENTS.md\r\nTeam rules\t\r\nno final newline");
+  writeFileSync(join(dir, "CLAUDE.md"), mine);
+  const { writeAgentFiles } = await import("../../src/agent-files");
+  writeAgentFiles(dir);
+  expect(readFileSync(join(dir, "CLAUDE.md"))).toEqual(mine);
+});
+
 test("link-skill symlinks into the given dir and is idempotent", () => {
   const dir = join(tmp(), "skill");
   linkSkill(dir);

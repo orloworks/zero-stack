@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { validateFlags } from "../../src/flags";
 import { writeRecord } from "../../src/manifest";
@@ -552,4 +552,71 @@ test("the .env report reads keys as dotenv does and never reads a .env that is n
   rmSync(join(dir, ".env"));
   mkdirSync(join(dir, ".env"));
   expect((await addRun(dir, next, [])).lines).toContain("Your .env lacks A_KEY, B_KEY, C_KEY, D_KEY: docs/setup.md says where each value comes from. The upgrade did not change .env.");
+});
+
+// #227: Claude Code reads AGENTS.md only through a root CLAUDE.md's `@AGENTS.md` import. The new version ships a CLAUDE.md; an app made before it has none, or its own.
+// The app's CLAUDE.md is in `edits`, not `old`, so the app's base copy (what the older version wrote) has no CLAUDE.md.
+const NEXT_CLAUDE = "<!-- Claude Code reads this file, not AGENTS.md, unless it imports it. -->\n@AGENTS.md\n";
+const IMPORT = "@AGENTS.md\n\n";
+const IMPORT_LINE = "added @AGENTS.md import to CLAUDE.md";
+const claudeRun = (dir: string) => run(dir, { "a.ts": "1\n", "CLAUDE.md": NEXT_CLAUDE });
+
+test("#227 an app without a CLAUDE.md gets the new one, as any new file is added", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  expect(await claudeRun(dir)).toEqual({ code: 0, lines: ["added CLAUDE.md"] });
+  expect(read(dir, "CLAUDE.md")).toBe(NEXT_CLAUDE);
+});
+
+test.each([
+  ["a first-line import", "@AGENTS.md\n# Mine\n"],
+  ["a later inline relative import", "# Mine\n\nRead @./AGENTS.md before you start.\n"],
+  ["an import in a CRLF file with trailing whitespace", "# Mine  \r\n\r\n@AGENTS.md \t\r\nlast line"],
+])("#227 a CLAUDE.md that already imports AGENTS.md (%s) is untouched, with no conflict and no line about it", async (_name, text) => {
+  const dir = makeApp({ "a.ts": "1\n" }, { "CLAUDE.md": text });
+  const r = await claudeRun(dir);
+  expect(r.code).toBe(0);
+  expect(r.lines.filter((l) => /CLAUDE|CONFLICT/.test(l))).toEqual([]);
+  expect(read(dir, "CLAUDE.md")).toBe(text);
+});
+
+test.each([
+  ["plain text", "# Mine\nkeep this\n"],
+  ["CRLF, trailing whitespace and no final newline", "# Mine  \r\nkeep \t\r\n\r\nlast line"],
+  ["an empty file", ""],
+  ["the import only inside an inline code span", "Never write `@AGENTS.md` here.\n"],
+  ["the import only inside a fenced code block", "```md\n@AGENTS.md\n```\n"],
+])("#227 a CLAUDE.md without the import (%s) gets @AGENTS.md on top, its own bytes unchanged, and no conflict", async (_name, text) => {
+  const dir = makeApp({ "a.ts": "1\n" }, { "CLAUDE.md": text });
+  const r = await runAll(dir, { "a.ts": "1\n", "CLAUDE.md": NEXT_CLAUDE });
+  expect(r.code).toBe(0);
+  expect(r.lines).toContain(IMPORT_LINE);
+  expect(r.lines.some((l) => /CONFLICT|^kept/.test(l))).toBe(false);
+  expect(r.lines.find((l) => l.startsWith("Summary:"))).toMatch(/, 0 in conflict\.$/);
+  expect(readFileSync(join(dir, "CLAUDE.md"))).toEqual(Buffer.from(IMPORT + text));
+  // A second upgrade finds the import and does nothing to the file.
+  commitAll(dir);
+  const again = await claudeRun(dir);
+  expect(again.code).toBe(0);
+  expect(again.lines.filter((l) => /CLAUDE|CONFLICT/.test(l))).toEqual([]);
+  expect(readFileSync(join(dir, "CLAUDE.md"))).toEqual(Buffer.from(IMPORT + text));
+});
+
+test("#227 only the root CLAUDE.md gets the import: one in a folder is merged like any other file", async () => {
+  const dir = makeApp({ "a.ts": "1\n" }, { "docs/CLAUDE.md": "# Docs rules\n" });
+  const r = await run(dir, { "a.ts": "1\n", "docs/CLAUDE.md": NEXT_CLAUDE });
+  expect(r.lines).not.toContain("added @AGENTS.md import to docs/CLAUDE.md");
+  expect(r.lines).not.toContain(IMPORT_LINE);
+  expect(read(dir, "docs/CLAUDE.md")).not.toStartWith("@AGENTS.md");
+});
+
+test("#227 a CLAUDE.md that is a symlink is never written through, so the import is not added to its target", async () => {
+  const dir = makeApp({ "a.ts": "1\n" });
+  const target = join(mkTmp("zs-out-"), "elsewhere.md");
+  writeFileSync(target, "# Not in the app\n");
+  symlinkSync(target, join(dir, "CLAUDE.md"));
+  commitAll(dir);
+  const r = await claudeRun(dir);
+  expect(r.lines).not.toContain(IMPORT_LINE);
+  expect(readFileSync(target, "utf8")).toBe("# Not in the app\n");
+  expect(lstatSync(join(dir, "CLAUDE.md")).isSymbolicLink()).toBe(true);
 });
