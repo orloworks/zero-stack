@@ -7,6 +7,7 @@ import { run } from "../../../src/pipeline";
 import { stepsFor } from "../../../src/setup";
 import { TRUSTED_DEPENDENCIES } from "../../../src/versions";
 import { openDb, sqliteFiles } from "../harness";
+import { agentsFormatCheck, agentsUnpaddedCheck } from "./agents-format";
 import type { Ctx } from "../shared";
 
 // Right after the scaffold, in every permutation (the --upgrade one included).
@@ -20,6 +21,7 @@ export function scaffoldChecks(ctx: Ctx): void {
     if (existsSync(join(app, RECORD_DIR)) || noticed.length) throw new Error(`${config.framework} app has ${RECORD_DIR}/ or a notice (${noticed.join(", ")})`);
     console.log(`gate: ${config.framework} has no ${RECORD_DIR}/ and no notice`);
   }
+  agentsUnpaddedCheck(ctx); // #220
 }
 
 // After `vp check` and `vp build`.
@@ -54,6 +56,7 @@ export async function staticChecks(ctx: Ctx): Promise<void> {
   }
   await step(["test"]);
   await run([process.execPath, "run", "verify"], app);
+  await agentsFormatCheck(ctx); // #220
   await run([process.execPath, "run", "db:reset"], app);
   // A reset must wipe rows, not just exit 0: plant one, reset again, expect every app table empty.
   const [dbFile, ...extra] = sqliteFiles(join(app, ".void"));

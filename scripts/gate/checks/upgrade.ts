@@ -8,6 +8,7 @@ import { scaffoldOwned } from "../../../src/ownership";
 import { run, scaffold } from "../../../src/pipeline";
 import { UPGRADE_BASELINE } from "../../../src/versions";
 import type { Ctx } from "../shared";
+import { agentsFormatCheck, paddedRows } from "./agents-format";
 import { emptyLists } from "./emptied";
 
 // The upgrade honesty test (#101, entry `svelte-upgrade`): an app that edits only its declaration file upgrades with no conflict and a green verify.
@@ -191,6 +192,11 @@ export async function baselineGate(ctx: Ctx): Promise<void> {
     sh(["git", "add", "-A"]);
     if (sh(["git", "-c", "user.name=gate", "-c", "user.email=gate@example.com", "commit", "-q", "-m", msg]).exitCode !== 0) throw new Error("git commit failed");
   };
+  // #220: the pinned release writes AGENTS.md with padded tables. This is the positive control for the check after the upgrade: when the baseline
+  // moves to a release that already writes it unpadded, this entry no longer proves the padded -> unpadded upgrade and must be replaced, not deleted.
+  const agentsFile = join(app, "AGENTS.md");
+  const paddedBefore = paddedRows(readFileSync(agentsFile, "utf8")).length;
+  if (!paddedBefore) throw new Error(`the baseline ${UPGRADE_BASELINE.slice(0, 7)} writes no padded AGENTS.md table row, so it cannot prove the unpadded upgrade (#220): pick an older baseline`);
   commit("baseline");
   const steps = join(app, "src/app/onboarding.ts"); // the declaration file the baseline had
   const edited = readFileSync(steps, "utf8").replace('["example-step"]', '["signed-in-once", "invited-a-friend"]');
@@ -206,7 +212,15 @@ export async function baselineGate(ctx: Ctx): Promise<void> {
   if (out.includes("CONFLICT") || !/^Summary: .* 0 in conflict\.$/m.test(out)) throw new Error(`upgrade reported a conflict or no summary:\n${out}`);
   if (readFileSync(steps, "utf8") !== edited) throw new Error("the upgrade changed the owner's edit in src/app/onboarding.ts");
   for (const [p, e] of Object.entries(readTree(app))) if (e.encoding === "utf8" && /^(<{7} |>{7} )/m.test(e.content)) throw new Error(`conflict markers in ${p}`);
+  // #220: the owner never edited AGENTS.md, so the upgrade replaces the padded file with the unpadded one, and the base copy stores that same text.
+  if (!/^replaced AGENTS\.md$/m.test(out)) throw new Error(`the upgrade did not replace AGENTS.md:\n${out}`);
+  const agentsAfter = readFileSync(agentsFile, "utf8");
+  const stillPadded = paddedRows(agentsAfter);
+  if (stillPadded.length) throw new Error(`the upgraded AGENTS.md still has ${stillPadded.length} padded table rows (${paddedBefore} before): ${stillPadded[0]!.slice(0, 120)}`);
+  const baseCopy: BaseCopy = JSON.parse(readFileSync(join(app, RECORD_DIR, "base.json"), "utf8"));
+  if (baseCopy["AGENTS.md"]?.content !== agentsAfter) throw new Error("the base copy of AGENTS.md differs from the upgraded file");
   if (out.includes("package.json changed")) await run([process.execPath, "install"], app);
   await run([process.execPath, "run", "verify"], app);
+  await agentsFormatCheck(ctx); // #220: an old app's own formatter takes the unpadded AGENTS.md too
   console.log(`gate: upgrade from baseline ${UPGRADE_BASELINE.slice(0, 7)} kept the owner's edit with no conflict, and verify passes`);
 }
