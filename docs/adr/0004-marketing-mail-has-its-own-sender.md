@@ -16,4 +16,4 @@ Billing notices are the opposite case: Stripe already sends them, so the app sen
 
 ## Consequences
 
-Two mail providers to set up for an app that sends marketing mail, and a second secret. The provider is the owner's decision and is not made yet; this record becomes accepted when it is.
+Two mail providers to set up for an app that sends marketing mail, and a second secret. The provider is the owner's decision: AhaSend (#110, 2026-11-26). This record becomes accepted with the campaign-send ticket (#118).
