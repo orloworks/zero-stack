@@ -1,5 +1,4 @@
 import { expect, test } from "bun:test";
-import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { writeAgentFiles } from "../../src/agent-files";
@@ -88,21 +87,12 @@ test("the first-deploy rule is word for word in the handoff, its prompt, and AGE
   expect(readFileSync(join(dir, "AGENTS.md"), "utf8").split(FIRST_DEPLOY_RULE)).toHaveLength(2);
 });
 
-// #173 changed AGENTS.md only by the rule paragraph. PRE_RULE is the sha256 of the every-flag AGENTS.md the code made before #173
-// (d697f11, the commit before #173), recomputed for #138's Browser tests section and its scaffold-owned list entry, and #167's "Test-only routes"
-// section, and #140's "Deleting a user's data" section and its src/app/user-data.ts entry, and #189's "Stats" section and #190's stats route subsection and its
-// routes/api/stats.ts entry, and #192's marketing sentence in it, and #141's "Name the data controller" setup step, "Privacy and terms drafts" section,
-// src/app/legal.ts entry and displayPrice sentence, and #191's "Payments in the stats" subsection, and #164's "Scheduled jobs" section, its marketing purge sentence and its crons/ entry, and #139's "Sign-in on another page" section, and #114's "Admin Subscribers page" marketing bullet, and #115's "Subscribe form on another site" bullet, the Subscribe form bullet's hostname clause and the "Add the other site's hostname" setup row, and #117's "Sign-up checkbox" and "Account page: Email preferences" bullets and the edits to the marketing intro and the invariant bullet (strip all of them and the hash is 16e6c03d…, the pre-#173 value).
-// And #162's `--add` sentence in the upgrading paragraph.
-// And #219's `routes/api/lists/` entry in the scaffold-owned list.
-// And #227's `CLAUDE.md` entry in the app-owned list.
-// Pins #173's 'only the rule changed' check: when AGENTS.md copy changes on purpose, recompute this from the new text.
-const PRE_RULE = "45425fa05fc298947382d96c70d0dbb7f260ba0d34c452c6a95ad1048a41a25c";
-test("AGENTS.md differs from its pre-#173 text only by the rule and its blank line", () => {
+// The rule is its own paragraph in AGENTS.md. This test used to pin a sha256 of the whole file (#173's "only the rule changed" check); every PR
+// that edited AGENTS.md prose had to recompute it, which forced unrelated PRs into a stack (#229, #231, #232). AGENTS.md wording that matters is
+// asserted where it is owned (agent-files.test.ts, agents-ownership.test.ts, scaffold.test.ts, the gate's agents-format check).
+test("AGENTS.md carries the first-deploy rule as a paragraph of its own", () => {
   const dir = mkTmp("zs-handoff-");
   writeFileSync(join(dir, "AGENTS.md"), "# Void\n");
-  writeAgentFiles(dir, cfg({ ...ALL, deployWorkflow: false })); // #168 adds a step and a rule only with its flag, so this hash holds without it
-  const text = readFileSync(join(dir, "AGENTS.md"), "utf8");
-  expect(text).toContain(`\n\n${FIRST_DEPLOY_RULE}\n`);
-  expect(createHash("sha256").update(text.replace(`\n\n${FIRST_DEPLOY_RULE}`, "")).digest("hex")).toBe(PRE_RULE);
+  writeAgentFiles(dir, cfg({ ...ALL, deployWorkflow: false }));
+  expect(readFileSync(join(dir, "AGENTS.md"), "utf8")).toContain(`\n\n${FIRST_DEPLOY_RULE}\n`);
 });
