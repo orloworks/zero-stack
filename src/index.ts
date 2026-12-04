@@ -7,11 +7,13 @@ import { attached, guidedInitSafe } from "./guided";
 import { clackUi, fillPrompts, setupUi } from "./prompts";
 import { preflight, scaffold } from "./pipeline";
 import { upgrade } from "./upgrade";
+import { dropDotenvKeys } from "./env";
 
 const USAGE = `Usage: create-zero-stack <directory> [--framework react|vue|svelte|solid] ${FEATURE_LIST.map((f) => `[${argv(f).join(" ")}]`).join(" ")} [--yes]
        create-zero-stack upgrade [--add <add-on>]...   in a svelte app: move it to this version; --add also turns on ${FEATURE_LIST.map((f) => f.flag).join(", ")}`;
 
 try {
+  dropDotenvKeys(process.cwd());
   // Before parsing and the Node preflight: --help must work anywhere, and parseArgs would reject it as unknown.
   if (process.argv.slice(2).some((a) => a === "--help" || a === "-h")) {
     console.log(USAGE);

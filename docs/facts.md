@@ -50,7 +50,7 @@ rc.8 (with miniflare 5.20261129.0-beta) came out on 2026-12-01. In `vp dev` the 
 every time a Worker replies before it has read the whole request body: the storage route's 413 over 10 MB. Before rc.8 that happened in about 1 run
 in 10 and the gate's four tries covered it; with rc.8 all four fail (`react-all` and `vue-all` in ci:full, twice). With
 `overrides: {"@cloudflare/vite-plugin": "2.0.0-rc.7"}`, `bun scripts/gate.ts --auth --storage` passed with no "fetch failed" line and ci:full passed.
-Production is not affected: the Worker itself answers 413. Carried in `OVERRIDES` (`src/versions.ts`); drop it when a later release passes the same gate.
+Production is not affected: the Worker itself answers 413. Carried in `OVERRIDES` (`src/versions.ts`); drop it when a later release passes the same gate. v1.0.0 ships with the pin.
 Not tested: rc.8 on `main` without the #162 branch.
 
 ## `vite-plus@1.7.0` breaks `vp build` (2026-11-17)
@@ -171,3 +171,12 @@ Email templates are Svelte components, rendered with `svelte/server` in the Work
 - **Runs under `vp dev`:** a `--stats` svelte scaffold with `{ name: "STATS_RATE_LIMIT", namespace_id: "1901", simple: { limit: 3, period: 60 } }` and a probe route calling `c.env.STATS_RATE_LIMIT.limit({ key: "probe" })` answered `success: true` three times, then `false` twice.
 - **Reaches the build:** `vp build` exits 0 and `dist/ssr/wrangler.json` holds `ratelimits: [{ name: "STATS_RATE_LIMIT", namespace_id: "1901", simple: { limit: 3, period: 60 } }]` unchanged. So the spec's D1 counter fallback is not needed.
 - **Namespaces are per account, not per Worker** (Cloudflare, workers/runtime-apis/bindings/rate-limit): two bindings with the same `namespace_id` on one account share counters for a key across Workers. `period` must be 10 or 60; limits are approximate and per Cloudflare location. Not checked here: the deployed binding (no deploy).
+
+## bun 1.3.14 and the app's `.env` (probe and review, 2026-12-02, #211)
+
+- **A bun child inherits the startup environment, not the current `process.env`,** unless `env` is passed. `ZS_ST=1 bun -e 'delete process.env.ZS_ST; Bun.spawnSync(["env"])'` still lists `ZS_ST`; a key set at runtime (`process.env.X = "1"`) does not reach a child that gets no `env` either. Keys bun auto-loaded from `.env` are in that startup environment, so deleting them from `process.env` is not enough: every spawn passes `env: process.env`.
+- **`--no-env-file` works only on the command line.** A flag in the shebang is ignored under `bun src/index.ts`, and bunfig `[env] file = false` is read only from the current folder (the app's, not ours). So the CLI cannot stop the auto-load, only drop the keys afterwards.
+- **The auto-loaded set is eight files:** `.env`, `.env.local`, `.env.development`, `.env.production`, `.env.test` and the `.local` form of each mode. Probe with fifteen planted files, compared with `bun --no-env-file`: NODE_ENV unset, `staging` and `development` load `.env`, `.env.local`, `.env.development`, `.env.development.local`; `production` loads `.env`, `.env.local`, `.env.production`, `.env.production.local`; `test` loads `.env`, `.env.test`, `.env.test.local` (no `.env.local`). The mode list is closed: an unknown NODE_ENV loads the development files. `.env.example`, `.env.staging`, `.env.staging.local`, `.env.bak`, `.env.local.local`, `.env.prod` and `.env.dev` were never loaded.
+- **On a case-insensitive file system bun loads `.ENV`, `.Env.Local` and `.ENV.development`** as the files of the same name in lowercase (macOS, probe above); the CLI therefore opens the eight names itself instead of matching names from a directory listing.
+- **A new app created inside a bun workspace: `bun install` re-reads the workspace root's `.env` itself** and passes it to the root's lifecycle scripts; the CLI cannot stop it, and `bun install --no-env-file` does not change it (round-2 review of #217: `.env` held a marker, a root `prepare` script that greps the environment printed it although the CLI's own `process.env` lacked it).
+- **Known limit: the CLI re-reads the files, it does not use what bun loaded.** A `.env` rewritten during startup can leave a key bun loaded (round-2 review: 3 of 30 and 7 of 40 runs, with a writer swapping the file every few milliseconds). It needs a writer active during the owner's own run.
