@@ -2,8 +2,8 @@
 // one request function, the dev inbox, the local sqlite files and one way to make a user. It holds no test data: users, links and cookies
 // stay in the checks that create them. No top-level side effects, so a test can import it.
 import { Database } from "bun:sqlite";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { killChildren, spawnTracked } from "../../src/children";
 import { signupAllowed } from "../../template/auth/invite-only/src/signup-allowlist";
 import { editEnv } from "./env";
@@ -19,13 +19,20 @@ export const SET_PASSWORD_SUBJECT = "Set your password";
 const DUMMY_TOKEN = "XXXX.DUMMY.TOKEN.XXXX";
 
 // The dev server recreates its local D1 file on a restart; opening it in that window fails with "unable to open database file".
-// Retry only that error, for up to 3s (seen in ci:full under load); anything else throws at once.
-export const openDb = (file: string, opts?: { readonly?: boolean }): Database => {
-  for (let i = 0; ; i++) {
+// Retry only that error, every 200ms for up to 30s (`tries`): 3s was too short on a loaded machine (four ci:full reds on 2026-12-03,
+// each at the first read after a restart). Anything else throws at once. The last error says what is on disk, so a failure that is not
+// this window shows itself.
+export const openDb = (file: string, opts?: { readonly?: boolean }, tries = 150): Database => {
+  for (let i = 1; ; i++) {
     try {
       return new Database(file, opts);
     } catch (e) {
-      if (i >= 15 || !String((e as Error).message).includes("unable to open database file")) throw e;
+      if (!String((e as Error).message).includes("unable to open database file")) throw e;
+      if (i >= tries) {
+        const dir = dirname(file);
+        const beside = existsSync(dir) ? readdirSync(dir).join(", ") || "nothing" : "no folder";
+        throw new Error(`unable to open database file after ${i} tries: ${file} (${existsSync(file) ? "it exists" : "it is missing"}; beside it: ${beside})`);
+      }
       Bun.sleepSync(200);
     }
   }
