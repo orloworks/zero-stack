@@ -1,25 +1,28 @@
 // Every permutation through scripts/gate.ts: max 2 at once, under nice, bun's shared install cache,
 // skipped when nothing relevant changed since its last green run (.ci-cache/green.json, gitignored).
 // --force ignores that cache (before a release, run it with --force).
+// --keep-going runs the rest after a failure (for a red that looks like the machine, not the change); the run still exits 1.
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { loadavg, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { onTerminate, spawnTracked } from "../src/children";
+import { onTerminate, spawnTracked, terminating } from "../src/children";
 import { CREATE_VOID } from "../src/versions";
 import { MATRIX } from "./matrix";
 
 export const MAX_PARALLEL = 2;
 
 // Runs fn over items with at most `limit` in flight; after a failure nothing new starts, in-flight ones finish.
-export async function runPool<T>(items: T[], limit: number, fn: (item: T) => Promise<boolean>): Promise<boolean[]> {
+// With keepGoing a failure stops nothing: every item runs. A SIGTERM or SIGINT always stops new work: a gate killed by it counts as
+// a failure, and one started during the kill would be orphaned.
+export async function runPool<T>(items: T[], limit: number, fn: (item: T) => Promise<boolean>, keepGoing = false): Promise<boolean[]> {
   const results: boolean[] = new Array(items.length);
   let next = 0, failed = false;
   const worker = async () => {
-    while (!failed && next < items.length) {
+    while (!failed && !terminating() && next < items.length) {
       const i = next++;
       results[i] = await fn(items[i]!);
-      if (!results[i]) failed = true;
+      if (!results[i] && !keepGoing) failed = true;
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
@@ -74,7 +77,8 @@ if (import.meta.main) {
       writeFileSync(greenFile, JSON.stringify(green, null, 2));
       status[p.name] = `passed (${secs}s)`;
     } else {
-      status[p.name] = `FAILED (${secs}s)`;
+      // The 1-minute load average goes with a failure: the machine-caused reds of 2026-12-03 came at loads of 39 to 105 (#233).
+      status[p.name] = `FAILED (${secs}s, load ${Math.round(loadavg()[0]!)})`;
       const why = `${out}\n${err}`.split("\n").find((l) => l.startsWith("gate failed:"));
       const killed = child.signalCode ? ` (killed by ${child.signalCode})` : "";
       console.error(`--- ${p.name} failed${killed}: ${why ?? "no 'gate failed:' line"} ---`);
@@ -83,7 +87,7 @@ if (import.meta.main) {
     }
     console.log(`${p.name}: ${status[p.name]}`);
     return code === 0;
-  });
+  }, process.argv.includes("--keep-going"));
 
   console.log("\nci:full summary");
   for (const p of MATRIX) console.log(`  ${p.name.padEnd(12)} ${status[p.name] ?? "not run (earlier failure)"}`);
