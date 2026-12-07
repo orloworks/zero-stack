@@ -234,7 +234,9 @@ ${config.admin ? `it("with --admin, only the admin helper user gets /admin", asy
         if (got !== n) throw new Error(`${what}: expected ${n} set-password mail(s) for ${addr}, got ${got}`);
       };
       const raceA = `race-${Date.now()}@example.com`;
-      await Promise.all(Array.from({ length: N }, () => authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceA, password: "" })));
+      // Every burst request must reach issuance (an accepted request), or a flat count proves nothing.
+      const upStatuses = (await Promise.all(Array.from({ length: N }, () => authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceA, password: "" })))).map((r) => r.status);
+      if (upStatuses.some((s) => s !== 200)) throw new Error(`${N} parallel sign-ups -> ${upStatuses}, expected all 200`);
       const gotA = await raceCount(raceA);
       if (gotA > 1) throw new Error(`${N} parallel sign-ups: expected at most 1 set-password mail for ${raceA}, got ${gotA}`);
       if (gotA === 0) await signInStatus(base, raceA, "wrong-password-a");
@@ -243,7 +245,8 @@ ${config.admin ? `it("with --admin, only the admin helper user gets /admin", asy
       await authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceB, password: "" });
       await raceExpect(raceB, 1, "sign-up");
       dropLinks(raceB);
-      await Promise.all(Array.from({ length: N }, (_, i) => signInStatus(base, raceB, `wrong-password-${i}`)));
+      const inStatuses = await Promise.all(Array.from({ length: N }, (_, i) => signInStatus(base, raceB, `wrong-password-${i}`)));
+      if (inStatuses.some((s) => s !== 401)) throw new Error(`${N} parallel wrong-password sign-ins -> ${inStatuses}, expected all 401 (the wrong-password refusal that issues)`);
       const gotB = await raceCount(raceB);
       if (gotB > 2) throw new Error(`${N} parallel wrong-password sign-ins once the link is gone: expected at most 2 set-password mails (1 new) for ${raceB}, got ${gotB}`);
       if (gotB === 1) await signInStatus(base, raceB, "wrong-password-b");

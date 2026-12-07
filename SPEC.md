@@ -254,10 +254,10 @@ the Stripe redirects. Every scaffold page exports `head()` with its title, and t
   sign-in for an unverified user, the plugin can mail a "Set your password" link, a Better Auth
   reset token for the existing `/reset-password` page. It mails the link only if the new token is
   the user's sole unexpired reset token, including any issued by Forgot password. Concurrent
-  requests may all skip mail, in which case the user can try again. There is no
-  `emailVerification` config, so no plain verify link is ever minted. A valid reset token marks
-  the email verified (a plugin hook before `/reset-password`), and the reset replaces the random
-  password. A repeat sign-up leaves the existing account and links intact. Verified users are
+  requests may all skip mail, in which case the user can try again or use Forgot password. There is no
+  `emailVerification` config, so no plain verify link is ever minted. A successful reset with a
+  valid token marks the email verified (a plugin after-hook on `/reset-password`; a rejected reset
+  leaves the user unverified), and the reset replaces the random password. A repeat sign-up leaves the existing account and links intact. Verified users are
   never touched. Unused links
   stay valid until they expire (an hour) and only ever reach the inbox. The sign-in page
   shows one message for `EMAIL_NOT_VERIFIED` and `INVALID_EMAIL_OR_PASSWORD`, so sign-in doesn't
