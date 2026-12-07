@@ -134,6 +134,20 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
   const proven = new WeakMap<object, string>(); // context -> user id
   const unproven = async (user: { email: string; emailVerified: boolean } | null | undefined) => !!user && !user.emailVerified && ${listed("user.email")};
   const mailSetPassword = async (context: AuthContext, user: { id: string; email: string }) => {
+    // The user's unexpired reset tokens (set-password and Forgot password share the namespace); two are enough to decide.
+    const live = () =>
+      context.adapter.findMany<{ identifier: string }>({
+        model: "verification",
+        where: [
+          { field: "value", value: user.id },
+          { field: "identifier", operator: "starts_with", value: "reset-password:" },
+          { field: "expiresAt", operator: "gt", value: new Date() },
+        ],
+        select: ["identifier"],
+        limit: 2,
+      });
+    // Cheap exit while a link is live, so a repeat request writes nothing; the check after the insert settles requests that pass this one together.
+    if ((await live()).length > 0) return;
     const token = crypto.randomUUID().replaceAll("-", "");
     const expiresIn = context.options.emailAndPassword?.resetPasswordTokenExpiresIn ?? 3600;
     await context.runInBackgroundOrAwait(
@@ -141,17 +155,8 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
         const identifier = \`reset-password:\${token}\`;
         await context.internalAdapter.createVerificationValue({ value: user.id, identifier, expiresAt: new Date(Date.now() + expiresIn * 1000) });
         try {
-          // Read after inserting. Two rows are enough to suppress mail, including when the other row is from Forgot password.
-          const unexpired = await context.adapter.findMany<{ identifier: string }>({
-            model: "verification",
-            where: [
-              { field: "value", value: user.id },
-              { field: "identifier", operator: "starts_with", value: "reset-password:" },
-              { field: "expiresAt", operator: "gt", value: new Date() },
-            ],
-            select: ["identifier"],
-            limit: 2,
-          });
+          // Read after inserting: mail only if this token is the only live one.
+          const unexpired = await live();
           if (unexpired.length === 1 && unexpired[0]?.identifier === identifier) {
             await send(user.email, "Set your password", \`\${context.baseURL}/reset-password/\${token}?callbackURL=%2Freset-password\`);
             return;
