@@ -97,6 +97,8 @@ test("a failed set-password send leaves no unexpired reset-password row, and the
   const rows: { identifier: string; value: string; expiresAt: Date }[] = [];
   let failing = true;
   const mails: string[] = [];
+  const writes: string[] = [];
+  let racer: (typeof rows)[number] | undefined; // a competing row that lands while this request inserts its own
   const user = { id: "u1", email: "a@example.com", emailVerified: false };
   const stubs = {
     createAuthMiddleware: (fn: unknown) => fn,
@@ -121,8 +123,8 @@ test("a failed set-password send leaves no unexpired reset-password row, and the
       runInBackgroundOrAwait: (p: Promise<unknown>) => p,
       internalAdapter: {
         findUserByEmail: async () => ({ user }),
-        createVerificationValue: async (r: (typeof rows)[number]) => void rows.push(r),
-        deleteVerificationByIdentifier: async (id: string) => void rows.splice(0, rows.length, ...rows.filter((r) => r.identifier !== id)),
+        createVerificationValue: async (r: (typeof rows)[number]) => void (writes.push("create"), rows.push(r), racer && rows.push(racer)),
+        deleteVerificationByIdentifier: async (id: string) => (writes.push("delete"), void rows.splice(0, rows.length, ...rows.filter((r) => r.identifier !== id))),
       },
       adapter: { findMany: async ({ limit }: { limit: number }) => rows.filter((r) => r.identifier.startsWith("reset-password:") && r.expiresAt > new Date()).slice(0, limit) },
     },
@@ -142,11 +144,22 @@ test("a failed set-password send leaves no unexpired reset-password row, and the
   }
   rows.length = 0;
   failing = false;
-  // A second unexpired reset-password row (a concurrent request's, or Forgot password's): no send, and the request deletes its own row only.
+  // A live reset-password row already exists (a link, or Forgot password's): the early exit sends nothing and writes nothing, and the row stays.
   const other = { identifier: "reset-password:other", value: user.id, expiresAt: new Date(Date.now() + 1e6) };
   rows.push(other);
+  writes.length = 0;
   await handler(ctx);
   expect(mails).toEqual([]);
+  expect(writes).toEqual([]);
+  expect(rows).toEqual([other]);
+  // Both requests read an empty inbox, then a competing row lands during the insert: the post-insert read sees two, so no send, and this request deletes its own row only.
+  rows.length = 0;
+  racer = other;
+  writes.length = 0;
+  await handler(ctx);
+  racer = undefined;
+  expect(mails).toEqual([]);
+  expect(writes).toEqual(["create", "delete"]);
   expect(rows).toEqual([other]);
   rows.length = 0;
   await handler(ctx);
