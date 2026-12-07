@@ -223,6 +223,23 @@ ${config.admin ? `it("with --admin, only the admin helper user gets /admin", asy
       if ((await signInStatus(base, amp, "wrong-password-y")) !== 401) throw new Error("a wrong-password sign-in was not 401");
       await ampMails(2, "a sign-in once the link is gone");
       console.log("gate: invite-only mails one set-password link per user until it expires: 5 wrong-password sign-ins add 0 mails; a cross-origin or no-name request adds 0; a sign-in after the link is gone mails again");
+      // GHSA-6f2h: concurrent requests for one unverified user must still mail one set-password link, not one each.
+      const N = 10;
+      const raceMails = async (addr: string, n: number, what: string) => {
+        await Bun.sleep(1500);
+        const got = (await waitMails(base, SET_PW, addr, n)).length;
+        if (got !== n) throw new Error(`${what}: expected ${n} set-password mail(s) for ${addr}, got ${got}`);
+      };
+      const raceA = `race-${Date.now()}@example.com`;
+      await Promise.all(Array.from({ length: N }, () => authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceA, password: "" })));
+      await raceMails(raceA, 1, `${N} parallel sign-ups`);
+      const raceB = `race-b-${Date.now()}@example.com`;
+      await authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceB, password: "" });
+      await raceMails(raceB, 1, "sign-up");
+      dropLinks(raceB);
+      await Promise.all(Array.from({ length: N }, (_, i) => signInStatus(base, raceB, `wrong-password-${i}`)));
+      await raceMails(raceB, 2, `${N} parallel wrong-password sign-ins once the link is gone`);
+      console.log(`gate: invite-only mails one set-password link under concurrency: ${N} parallel sign-ups add 1 mail; ${N} parallel wrong-password sign-ins after the link is gone add 1`);
       // A pending (unverified) user whose address is later removed from the list: see the withList restarts below.
       await authPost(base, "/api/auth/sign-up/email", { name: "Pending", email: pending, password: "" });
       [pendingLink] = await waitMails(base, SET_PW, pending, 1);
