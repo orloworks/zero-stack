@@ -251,11 +251,14 @@ the Stripe redirects. Every scaffold page exports `head()` with its title, and t
   for name and email only; an `invite-only` plugin in `auth.ts` (after the captcha plugin)
   replaces any sign-up password with a random one nobody sees, so a password sent before the
   inbox is proven (say, by a raw-API squatter) never signs in. On sign-up, a repeat sign-up and a
-  sign-in for an unverified user, the plugin mails a "Set your password" link, a Better Auth
-  reset token for the existing `/reset-password` page. There is no `emailVerification` config, so
-  no plain verify link is ever minted. A valid reset token marks the email verified (a plugin
-  hook before `/reset-password`), and the reset replaces the random password. Nothing is deleted,
-  so a repeat sign-up can't lock the owner out; verified users are never touched. Unused links
+  sign-in for an unverified user, the plugin can mail a "Set your password" link, a Better Auth
+  reset token for the existing `/reset-password` page. It mails the link only if the new token is
+  the user's sole unexpired reset token, including any issued by Forgot password. Concurrent
+  requests may all skip mail, in which case the user can try again. There is no
+  `emailVerification` config, so no plain verify link is ever minted. A valid reset token marks
+  the email verified (a plugin hook before `/reset-password`), and the reset replaces the random
+  password. A repeat sign-up leaves the existing account and links intact. Verified users are
+  never touched. Unused links
   stay valid until they expire (an hour) and only ever reach the inbox. The sign-in page
   shows one message for `EMAIL_NOT_VERIFIED` and `INVALID_EMAIL_OR_PASSWORD`, so sign-in doesn't
   reveal list membership. The matcher refuses any email without exactly one `@`, with an empty
@@ -310,11 +313,11 @@ the Stripe redirects. Every scaffold page exports `head()` with its title, and t
     email, "View audit log"), Audit log (`?user=` filter). The Account page gets an Admin link for admins and shows nobody
     anything about the list. Without `--invite-only`, a listed address gets no session first (#153, the `admin-signup` plugin in
     `auth.ts`: the invite-only plugin with `ADMIN_EMAILS` as its list). Its sign-up password is replaced by a random one, no session
-    or cookie is made, the page shows "Check your inbox to finish signing up." and the address is mailed a set-password link instead of
-    "Verify your email". While the user is listed and unverified (read fresh at the start of each request), sign-in is refused with
-    the wrong-password error, `/change-password` and `/update-user` are refused (an account squatted before the address was listed),
-    `/verify-email` answers as for an invalid token, and `/send-verification-email` mails the set-password link with the usual
-    response. A successful reset marks the user verified and ends every session (`revokeSessionsOnPasswordReset`), so only the inbox
+    or cookie is made, and the page shows "Check your inbox to finish signing up." The address is eligible for a set-password link
+    instead of "Verify your email", under the same issuance rule as invite-only. While the user is listed and unverified (read fresh
+    at the start of each request), sign-in is refused with the wrong-password error, `/change-password` and `/update-user` are refused
+    (an account squatted before the address was listed), `/verify-email` answers as for an invalid token, and
+    `/send-verification-email` can mail a set-password link without changing the usual response. A successful reset marks the user verified and ends every session (`revokeSessionsOnPasswordReset`), so only the inbox
     owner gets in. Unlisted addresses keep today's sign-up, sign-in and verify link. Limit: a provider you add that marks an email
     verified (social sign-in, magic link, OTP) must apply the same rules, or the app must use `--invite-only`. Second limit: these rules cover only accounts that are unverified when their address is on the list. Before you add an address (or an `@domain` entry, which lists every account at that domain) that already has a verified account, have its inbox owner run Forgot password (the reset replaces the password and ends every session) or delete the account; otherwise whoever signed it up keeps their password and sessions, now as an admin. Success copy says
     "requested", never "sent". Every form posts to a page action (pending, done, done-unaudited, error: `src/lib/admin-action.ts`).

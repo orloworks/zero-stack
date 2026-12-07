@@ -119,8 +119,8 @@ function databaseHooks(parts: DatabaseHookParts): string[] {
 // - sign-in for an unproven user: the body's password is replaced by a random one, so Better Auth refuses it as a wrong password (after its origin check), and a probe
 //   cannot tell the address is listed.
 // - sign-up, sign-in and /send-verification-email for an unproven user: mail a set-password link, a Better Auth reset token, only for a request Better Auth accepted
-//   (sign-in: only the wrong-password refusal) and only when the user has no unexpired set-password or
-//   reset link, so a new one goes out after the last expires or is used. Without --invite-only the plain verify mail is never sent to a listed address (sendVerificationEmail).
+//   (sign-in: only the wrong-password refusal) and only if the new token is the user's sole unexpired reset token.
+//   Concurrent requests may all skip mail. Without --invite-only the plain verify mail is never sent to a listed address (sendVerificationEmail).
 // - /change-password and /update-user are refused for an unproven session user (an account squatted before the address was listed). /set-password is server-only.
 // - /verify-email: a token for a listed address is answered as an invalid token (Better Auth's own answer, origin check included), so only the set-password link verifies.
 // - reset-password: a valid token proves the inbox, so the reset marks an unproven user verified once Better Auth accepted the new password (after-hook); it also ends every
@@ -134,15 +134,6 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
   const proven = new WeakMap<object, string>(); // context -> user id
   const unproven = async (user: { email: string; emailVerified: boolean } | null | undefined) => !!user && !user.emailVerified && ${listed("user.email")};
   const mailSetPassword = async (context: AuthContext, user: { id: string; email: string }) => {
-    const unexpired = await context.adapter.findOne({
-      model: "verification",
-      where: [
-        { field: "value", value: user.id },
-        { field: "identifier", operator: "starts_with", value: "reset-password:" },
-        { field: "expiresAt", operator: "gt", value: new Date() },
-      ],
-    });
-    if (unexpired) return;
     const token = crypto.randomUUID().replaceAll("-", "");
     const expiresIn = context.options.emailAndPassword?.resetPasswordTokenExpiresIn ?? 3600;
     await context.runInBackgroundOrAwait(
@@ -150,12 +141,27 @@ const setPasswordPlugin = (id: string, listed: (email: string) => string, invite
         const identifier = \`reset-password:\${token}\`;
         await context.internalAdapter.createVerificationValue({ value: user.id, identifier, expiresAt: new Date(Date.now() + expiresIn * 1000) });
         try {
-          await send(user.email, "Set your password", \`\${context.baseURL}/reset-password/\${token}?callbackURL=%2Freset-password\`);
+          // Read after inserting. Two rows are enough to suppress mail, including when the other row is from Forgot password.
+          const unexpired = await context.adapter.findMany<{ identifier: string }>({
+            model: "verification",
+            where: [
+              { field: "value", value: user.id },
+              { field: "identifier", operator: "starts_with", value: "reset-password:" },
+              { field: "expiresAt", operator: "gt", value: new Date() },
+            ],
+            select: ["identifier"],
+            limit: 2,
+          });
+          if (unexpired.length === 1 && unexpired[0]?.identifier === identifier) {
+            await send(user.email, "Set your password", \`\${context.baseURL}/reset-password/\${token}?callbackURL=%2Freset-password\`);
+            return;
+          }
         } catch (e) {
-          // A link nobody got would block the next one for an hour (the unexpired-row check above); keep the send error if the delete fails too.
+          // An unsent link would block the next one until expiry. Keep the original read or send error if cleanup fails too.
           await context.internalAdapter.deleteVerificationByIdentifier(identifier).catch((error_: unknown) => console.error("could not delete the unsent set-password link:", error_ instanceof Error ? error_.name : "unknown error"));
           throw e;
         }
+        await context.internalAdapter.deleteVerificationByIdentifier(identifier);
       })(),
     );
   };
