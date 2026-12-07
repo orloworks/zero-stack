@@ -21,7 +21,7 @@ bun create zero-stack my-app
 Fallback, straight from this public GitHub repo at a release tag (no npm, and the only way to run releases from before the npm package):
 
 ```sh
-bunx github:orloworks/zero-stack#v0.7.0 my-app
+bunx github:orloworks/zero-stack#v0.8.0 my-app
 ```
 
 Without `#<tag>` you get whatever is on `main`.
