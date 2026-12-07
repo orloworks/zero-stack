@@ -124,7 +124,7 @@ test("a failed set-password send leaves no unexpired reset-password row, and the
         createVerificationValue: async (r: (typeof rows)[number]) => void rows.push(r),
         deleteVerificationByIdentifier: async (id: string) => void rows.splice(0, rows.length, ...rows.filter((r) => r.identifier !== id)),
       },
-      adapter: { findOne: async () => rows.find((r) => r.identifier.startsWith("reset-password:") && r.expiresAt > new Date()) ?? null },
+      adapter: { findMany: async ({ limit }: { limit: number }) => rows.filter((r) => r.identifier.startsWith("reset-password:") && r.expiresAt > new Date()).slice(0, limit) },
     },
   };
   await expect(handler(ctx)).rejects.toThrow("mail down");
@@ -142,6 +142,13 @@ test("a failed set-password send leaves no unexpired reset-password row, and the
   }
   rows.length = 0;
   failing = false;
+  // A second unexpired reset-password row (a concurrent request's, or Forgot password's): no send, and the request deletes its own row only.
+  const other = { identifier: "reset-password:other", value: user.id, expiresAt: new Date(Date.now() + 1e6) };
+  rows.push(other);
+  await handler(ctx);
+  expect(mails).toEqual([]);
+  expect(rows).toEqual([other]);
+  rows.length = 0;
   await handler(ctx);
   expect(mails).toEqual([user.email]);
 });
