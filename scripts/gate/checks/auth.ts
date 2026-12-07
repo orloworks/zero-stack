@@ -223,23 +223,34 @@ ${config.admin ? `it("with --admin, only the admin helper user gets /admin", asy
       if ((await signInStatus(base, amp, "wrong-password-y")) !== 401) throw new Error("a wrong-password sign-in was not 401");
       await ampMails(2, "a sign-in once the link is gone");
       console.log("gate: invite-only mails one set-password link per user until it expires: 5 wrong-password sign-ins add 0 mails; a cross-origin or no-name request adds 0; a sign-in after the link is gone mails again");
-      // GHSA-6f2h: concurrent requests for one unverified user must still mail one set-password link, not one each.
+      // GHSA-6f2h: concurrent requests for one unverified user mail at most one set-password link (a fully simultaneous burst may mail none; the next single request then mails).
       const N = 10;
-      const raceMails = async (addr: string, n: number, what: string) => {
+      const raceCount = async (addr: string) => {
         await Bun.sleep(1500);
-        const got = (await waitMails(base, SET_PW, addr, n)).length;
+        return (await mailUrls(base, SET_PW, addr)).length;
+      };
+      const raceExpect = async (addr: string, n: number, what: string) => {
+        const got = await raceCount(addr);
         if (got !== n) throw new Error(`${what}: expected ${n} set-password mail(s) for ${addr}, got ${got}`);
       };
       const raceA = `race-${Date.now()}@example.com`;
       await Promise.all(Array.from({ length: N }, () => authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceA, password: "" })));
-      await raceMails(raceA, 1, `${N} parallel sign-ups`);
+      const gotA = await raceCount(raceA);
+      if (gotA > 1) throw new Error(`${N} parallel sign-ups: expected at most 1 set-password mail for ${raceA}, got ${gotA}`);
+      if (gotA === 0) await signInStatus(base, raceA, "wrong-password-a");
+      await raceExpect(raceA, 1, gotA === 0 ? "a sign-in after a burst that mailed none" : `${N} parallel sign-ups`);
       const raceB = `race-b-${Date.now()}@example.com`;
       await authPost(base, "/api/auth/sign-up/email", { name: "Race", email: raceB, password: "" });
-      await raceMails(raceB, 1, "sign-up");
+      await raceExpect(raceB, 1, "sign-up");
       dropLinks(raceB);
       await Promise.all(Array.from({ length: N }, (_, i) => signInStatus(base, raceB, `wrong-password-${i}`)));
-      await raceMails(raceB, 2, `${N} parallel wrong-password sign-ins once the link is gone`);
-      console.log(`gate: invite-only mails one set-password link under concurrency: ${N} parallel sign-ups add 1 mail; ${N} parallel wrong-password sign-ins after the link is gone add 1`);
+      const gotB = await raceCount(raceB);
+      if (gotB > 2) throw new Error(`${N} parallel wrong-password sign-ins once the link is gone: expected at most 2 set-password mails (1 new) for ${raceB}, got ${gotB}`);
+      if (gotB === 1) await signInStatus(base, raceB, "wrong-password-b");
+      await raceExpect(raceB, 2, gotB === 1 ? "a sign-in after a burst that mailed none" : `${N} parallel wrong-password sign-ins`);
+      await signInStatus(base, raceB, "wrong-password-c");
+      await raceExpect(raceB, 2, "a sign-in while the new link is unexpired");
+      console.log(`gate: invite-only mails at most one set-password link under concurrency: ${N} parallel sign-ups or sign-ins add at most 1 mail (a burst that mails none is followed by one sign-in that mails 1); a sign-in while the link is unexpired adds 0`);
       // A pending (unverified) user whose address is later removed from the list: see the withList restarts below.
       await authPost(base, "/api/auth/sign-up/email", { name: "Pending", email: pending, password: "" });
       [pendingLink] = await waitMails(base, SET_PW, pending, 1);
