@@ -27,6 +27,6 @@ export const TRUSTED_DEPENDENCIES = ["esbuild", "workerd", "sharp"];
 // mismatched types. One version for every app, PAYMENTS_DEPS's; move both together when the Stripe plugin is bumped.
 export const OVERRIDES: Record<string, string> = { "@cloudflare/vite-plugin": "2.0.0-rc.7", "better-auth": PAYMENTS_DEPS["better-auth"] };
 
-// The zero-stack the cross-version upgrade gate (matrix entry svelte-upgrade-baseline) scaffolds first: the previous release, v0.6.0 (its commit).
+// The zero-stack the cross-version upgrade gate (matrix entry svelte-upgrade-baseline) scaffolds first: the previous release, v0.7.0 (its commit).
 // Release step: move it to the release before the one being cut (docs/release-checklist.md step 6); the gate fetches it from GitHub.
-export const UPGRADE_BASELINE = "db7bc807ab4d3c411e9604e0bd7ed69d52cf5823";
+export const UPGRADE_BASELINE = "c1b174e06957705f7240771dcf20115cf1a875d0";
