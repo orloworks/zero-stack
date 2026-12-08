@@ -1,5 +1,15 @@
 # Changelog
 
+## v0.8.0 (2026-12-07)
+
+Run it with `bun create zero-stack@0.8.0 <dir>` or `bunx github:orloworks/zero-stack#v0.8.0 <dir>`. An app made with v0.6.0 or v0.7.0 takes this release with `upgrade` (docs/upgrading.md). Apps made with `--invite-only`, or with `--admin` and an address on `ADMIN_EMAILS`, should upgrade: this release carries a security fix.
+
+- **Security fix, set-password links (`--invite-only`, `--admin`; GHSA-6f2h-jw7m-w4mp, Low):** concurrent sign-up, sign-in or `/send-verification-email` requests for an unverified, listed user could each mail their own "Set your password" link. The generated `auth.ts` now issues at most one: a request returns at once while the user has a live link; otherwise it stores its token, checks again, and mails only if its token is the only live one, deleting its own token if not. Requests that arrive at exactly the same moment may all send none; the user then tries again, or uses "Forgot password", which still mails a working link. No account takeover was possible: every link only ever reached the inbox owner. The generated `AGENTS.md` and SPEC.md state the rule. Thanks to the automated code review of an app built on the scaffold that reported it.
+- **`upgrade --add <add-on>` (svelte, #162):** turns on an add-on an existing app was not made with, e.g. `upgrade --add payments --add marketing`. The recorded flags plus the added ones go through the same validation as a fresh scaffold, and the three-way merge does the rest. Every upgrade now also names the `.env` keys the app lacks (names only; `.env` is never written).
+- **better-auth pinned to 1.7.29 in every app (#244):** better-auth 1.7.30 (2026-12-07) was picked up by Void's own range while `--payments` pins 1.7.29, so a fresh `--payments` app installed two copies and failed `vp check`. Every app now installs exactly one.
+- **`@cloudflare/vite-plugin` pinned to 2.0.0-rc.7:** rc.8 answers 500 "fetch failed" in `vp dev` to an upload the Worker refuses early (the storage route's 413).
+- **create-void stays at 1.12.2:** 1.13.1 is out, but it stops `vp dev` at startup in every `--payments` app ("Worker var STRIPE_SECRET_KEY conflicts with a Cloudflare binding of the same name"), a Void regression tracked in #239.
+
 ## v0.7.0 (2026-11-30)
 
 Run it with `bun create zero-stack@0.7.0 <dir>` or `bunx github:orloworks/zero-stack#v0.7.0 <dir>`. An app made with v0.6.0 upgrades with `upgrade` (docs/upgrading.md).
