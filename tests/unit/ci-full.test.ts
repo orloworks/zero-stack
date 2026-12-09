@@ -29,6 +29,13 @@ test("a failure stops new work but lets in-flight finish", async () => {
   expect(r.includes(false)).toBe(true);
 });
 
+test("--keep-going: a failure stops nothing, and the failure is still reported", async () => {
+  const done: number[] = [];
+  const r = await runPool([1, 2, 3, 4], 2, async (n) => (done.push(n), n !== 1), true);
+  expect(done.sort()).toEqual([1, 2, 3, 4]);
+  expect(r).toEqual([false, true, true, true]);
+});
+
 test("every matrix entry is a valid flag set", () => {
   for (const p of MATRIX) {
     const a = p.args, i = a.indexOf("--framework");
