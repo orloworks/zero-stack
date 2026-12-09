@@ -627,7 +627,7 @@ The tracer for stats: the counts an app reports about itself, never about a pers
 - **Payments** (ticket #191, with `--payments`; the stats installer copies `src/stats-payments.ts` and `tests/stats-payments.test.ts` and fills the anchors, the payments installer is
   unchanged): `payments = { plans: { <declared plan>: { active, trialing, pastDue } }, trialing, pastDue, canceled30d, mrr }`. Counts come from the subscription table through
   `subscriptionTotals` in `src/billing.ts`; rows of an undeclared plan are not counted, a declared plan with none is zeros. `canceled30d` counts rows whose `canceledAt` is in the last 30 days.
-  The pinned `@better-auth/stripe` 1.7.29 writes `canceledAt` from each event's snapshot (`dist/index.mjs`: checkout completed line 303, subscription updated 473, deleted 537, and the
+  The pinned `@better-auth/stripe` 1.7.30 writes `canceledAt` from each event's snapshot (`dist/index.mjs`: checkout completed line 303, subscription updated 473, deleted 537, and the
   cancel, restore and success endpoints 1313, 1409, 1557); `syncStripeEvent` now also writes it from the live subscription, so a retried older event cannot leave it stale. `mrr` is
   list-price MRR: one `prices.list` by lookup key (chunks of 10, active only) through the app's Stripe client; `active` + `past_due` seats (unset is 1) of each declared plan times its
   `unit_amount` per month (from `recurring.interval` and `interval_count`), summed per currency in minor units and rounded once. `null`, logged, on any Stripe error, the placeholder key,
