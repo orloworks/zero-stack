@@ -7,7 +7,7 @@ import { onTerminate } from "./children";
 import { editInstead, scaffoldOwned } from "./ownership";
 
 const GUIDE = "https://github.com/orloworks/zero-stack/blob/main/docs/upgrading.md";
-const git = (cwd: string, args: string[]) => Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
+const git = (cwd: string, args: string[]) => Bun.spawnSync(["git", ...args], { cwd, env: process.env, stdout: "pipe", stderr: "pipe" });
 
 // vp reads .gitignore files from every parent folder, and the app's own ignores this nested app, so its formatter would find nothing to format. An empty
 // .git folder marks a repository boundary for that one step; it is removed straight after (the base copy skips it anyway).
