@@ -44,6 +44,8 @@ export function installLint(dir: string): void {
     s = replaceAnchor(s, "extends: [cloudflare],", "extends: [cloudflare, zeroStack],", f);
     s = replaceAnchor(s, CF_IMPORT, `${CF_IMPORT}\nimport type { OxlintConfig } from "vite-plus/lint";`, f);
     // Cloudflare's config already lists type-aware rules (no-floating-promises, no-unsafe-*); this turns on the full type check, tests and config included.
+    // create-void 1.15 writes this line itself; adding it again is a duplicate key.
+    if (s.includes("options: { typeAware: true, typeCheck: true },")) return s;
     return replaceAnchor(s, "lint: {", "lint: {\n    options: { typeAware: true, typeCheck: true },", f);
   });
 }
