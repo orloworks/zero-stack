@@ -1,6 +1,27 @@
-import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { appendFileSync, constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { editFile, replaceAnchor } from "../anchor";
+import { anchorError, editFile, replaceAnchor } from "../anchor";
+
+// Adds the template folder `from` to the app folder `to`, into the folders the app already has, and never over a file: a file the app already has
+// is a hard error. `filter` gets each source path (a file or a folder) and false leaves it out.
+// Not cpSync with { force: false, errorOnExist: true }: Bun 1.4 and Node 26 refuse a target folder that exists (ERR_FS_CP_EEXIST), where Bun 1.3
+// merged into it and refused only a file (docs/facts.md).
+export function copyNew(from: string, to: string, filter: (source: string) => boolean = () => true): void {
+  const walk = (rel: string): void => {
+    mkdirSync(join(to, rel), { recursive: true });
+    for (const e of readdirSync(join(from, rel), { withFileTypes: true })) {
+      const path = join(rel, e.name);
+      if (!filter(join(from, path))) continue;
+      if (e.isDirectory()) { walk(path); continue; }
+      try {
+        copyFileSync(join(from, path), join(to, path), constants.COPYFILE_EXCL);
+      } catch (err) {
+        throw (err as NodeJS.ErrnoException).code === "EEXIST" ? anchorError(path, "the generated app", "already exists") : err;
+      }
+    }
+  };
+  walk("");
+}
 
 // Appends `line` to dir/.gitignore once, on its own line.
 export function ignoreLine(dir: string, line: string): void {

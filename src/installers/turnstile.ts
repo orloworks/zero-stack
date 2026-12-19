@@ -1,7 +1,7 @@
-import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 import type { Config } from "../flags";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/auth/turnstile");
@@ -16,7 +16,7 @@ const FIELD = 'f["cf-turnstile-response"]';
 // Each page's action passes the widget's field to authCall, which sends it to the captcha plugin as x-captcha-response.
 // Runs after installEmail, which also edits the sign-in form and loader (all anchors stay unique).
 export function installTurnstile(dir: string, config: Config): void {
-  cpSync(here, dir, { recursive: true, force: false, errorOnExist: true }); // never overwrite a file the app already has
+  copyNew(here, dir); // never overwrite a file the app already has
   // [the form's file, its action's file, the useForm defaults, the action's authCall body, the import line to add the helper's after, the helper's path]
   const page = (name: string): [string, string] => [`pages/${name}.svelte`, `pages/${name}.server.ts`];
   const forms: [string, string, string, string, string, string][] = [

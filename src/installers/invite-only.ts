@@ -1,7 +1,7 @@
-import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/auth/invite-only");
 const EMAIL_TEST = "tests/auth-email.test.ts";
@@ -19,7 +19,7 @@ const DEFINE = "define({ defaults: { emailAndPassword: { enabled: true } }, env:
 // refused one with a 200 and a placeholder user; a 403 SIGNUP_INVITE_ONLY, from any other route to the hook, is shown the same), so it never reveals who is on the list.
 // The email add-on's test signs a user up through the real hook, so it gets an allowlist (an empty one would refuse the sign-up).
 export function installInviteOnly(dir: string): void {
-  cpSync(here, dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(here, dir);
   editFile(dir, SERVER, (s) => {
     // The inbox owner picks the password through the mailed set-password link; the server replaces whatever a sign-up sends with a random one.
     s = replaceAnchor(s, 'password: f.password ?? ""', 'password: ""', SERVER);

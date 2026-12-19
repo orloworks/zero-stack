@@ -2,6 +2,7 @@ import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, editJson, needKey, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 import { ADMIN_TEST_DEV_DEPS, SQLITE_TYPES } from "../versions";
 import type { Config } from "../flags";
 
@@ -14,7 +15,7 @@ const ACCOUNT_SERVER = "pages/settings.server.ts";
 // and the real src/invite-state.ts over the base app's stub. The auth.ts swap to inviteAllowed and the optional SIGNUP_ALLOWLIST come from the composers.
 function installInvites(dir: string): void {
   const src = join(here, "invite-only");
-  cpSync(src, dir, { recursive: true, force: false, errorOnExist: true, filter: (f) => !f.endsWith("src/invite-state.ts") });
+  copyNew(src, dir, (f) => !f.endsWith("src/invite-state.ts"));
   cpSync(join(src, "src/invite-state.ts"), join(dir, "src/invite-state.ts"));
   editFile(dir, "db/schema.ts", (s) => replaceAnchor(s, 'export * from "./schema/admin";\n', 'export * from "./schema/admin";\nexport * from "./schema/invites";\n', "db/schema.ts"));
   const layout = "pages/admin/layout.svelte";
@@ -24,7 +25,7 @@ function installInvites(dir: string): void {
 // --admin on svelte: the admin module and guard, the schema, the pages, their tests, and edits at anchors in the Account page and the schema.
 // The auth.ts and env.ts parts come from the composers; ADMIN_EMAILS in .env from authEnv. Runs after installAuth (its pages and routes exist).
 export function installAdmin(dir: string, config: Config): void {
-  cpSync(join(here, "svelte"), dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(join(here, "svelte"), dir);
   // tests/onboarding.test.ts and tests/invites-db.test.ts import these; declared so another install layout can't drop them.
   editJson(dir, "package.json", (pkg) => { Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS, SQLITE_TYPES); });
   // The matcher behind ADMIN_EMAILS is the invite-only one (E5): one copy, one test.

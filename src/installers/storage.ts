@@ -2,6 +2,7 @@ import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 import type { Config } from "../flags";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/storage");
@@ -13,7 +14,7 @@ export function installStorage(dir: string, config: Config): void {
   cpSync(join(here, "routes"), join(dir, "routes"), { recursive: true });
   // An upload that finishes after its user was deleted leaves a file nothing sweeps (E16): where an account can be deleted (both svelte-only), check the user row after the put.
   if (!config.accountDeletion && !config.admin) return;
-  cpSync(join(here, "guard"), dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(join(here, "guard"), dir);
   const route = "routes/api/files/[name].ts";
   editFile(dir, route, (s) => {
     s = replaceAnchor(s, 'import { userKey } from "../../../src/storage";\n', 'import { userKey } from "../../../src/storage";\nimport { discardIfUserGone, userExists } from "../../../src/upload-guard";\n', route);

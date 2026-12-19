@@ -1,7 +1,7 @@
-import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { editFile, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/marketing/svelte");
 const SCHEMA = "db/schema.ts";
@@ -71,7 +71,7 @@ it("the lists check fails with the reason", () => {
 // The auth.ts parts (the two deletion paths, the sign-up consent hook) come from the composer. Runs after installAdmin and installPayments, and so after the
 // Turnstile and invite-only edits to the sign-up page and the admin edit to the Account page's loader.
 export function installMarketing(dir: string): void {
-  cpSync(here, dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(here, dir);
   signUpConsent(dir);
   emailPreferences(dir);
   editFile(dir, LAYOUT, (s) => replaceAnchor(s, '    { href: "/admin/features", label: "Features" },\n', '    { href: "/admin/subscribers", label: "Subscribers" },\n    { href: "/admin/features", label: "Features" },\n', LAYOUT));
