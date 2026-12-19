@@ -1,7 +1,7 @@
-import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { anchorError, editFile, editJson, needKey, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 import type { Config } from "../flags";
 import { ADMIN_TEST_DEV_DEPS, SQLITE_TYPES, PAYMENTS_DEPS } from "../versions";
 
@@ -12,7 +12,7 @@ const TERMS = "pages/terms.svelte";
 // --payments on svelte: the plan declaration, the Stripe client, the billing module, the Billing page, the example gated route, the sandbox seed
 // script and the tests. The auth.ts, env.ts and .env parts come from the composers; the plugin's tables reach the migration through `void db generate`.
 export function installPayments(dir: string, config: Pick<Config, "admin">): void {
-  cpSync(here, dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(here, dir);
   editJson(dir, "package.json", (pkg) => {
     Object.assign(needKey(pkg, "dependencies", "package.json"), PAYMENTS_DEPS);
     Object.assign(needKey(pkg, "devDependencies", "package.json"), ADMIN_TEST_DEV_DEPS, SQLITE_TYPES); // tests/billing.test.ts runs on in-memory SQLite
@@ -48,7 +48,7 @@ const USER_PAGE = "pages/admin/users/[id].svelte";
 
 // --payments with --admin (#85): plan-gated feature switches and a read-only Billing section on the admin user page. Runs after installAdmin and installPayments.
 function installPaymentsAdmin(dir: string): void {
-  cpSync(join(here, "../admin"), dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(join(here, "../admin"), dir);
   // PLAN_FEATURES is declared in the app's features file (#105), after FEATURES.
   editFile(dir, FEATURES_DECL, (s) =>
     replaceAnchor(

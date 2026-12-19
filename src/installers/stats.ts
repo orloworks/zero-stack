@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { cpSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { version } from "../../package.json";
 import { editFile, replaceAnchor } from "../anchor";
+import { copyNew } from "./shared";
 import type { Config } from "../flags";
 
 const here = join(dirname(fileURLToPath(import.meta.url)), "../../template/stats/svelte");
@@ -20,7 +20,7 @@ export const rateLimitNamespace = (name: string): string => String((parseInt(cre
 // Overview page and loader, and GET /api/stats with its secret helper and rate limit binding (Cloudflare's Rate Limiting, 30 per 60 s per IP,
 // declared through Void's `cloudflare:` pass-through). "Overview" goes first in the admin nav. It implies --admin, so it runs after installAdmin.
 export function installStats(dir: string, name: string, sections: Partial<Pick<Config, "marketing" | "payments">> = {}): void {
-  cpSync(here, dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(here, dir);
   if (sections.marketing) installMarketingSection(dir);
   editFile(dir, "src/stats.ts", (s) => replaceAnchor(s, 'export const ZERO_STACK = "__ZERO_STACK__";', `export const ZERO_STACK = ${JSON.stringify(version)};`, "src/stats.ts"));
   editFile(dir, LAYOUT, (s) => replaceAnchor(s, USERS, `    { href: "/admin/overview", label: "Overview" },\n${USERS}`, LAYOUT));
@@ -71,7 +71,7 @@ const MARKETING_TABLES = `  <table>
 
 // --stats --marketing (#192): subscribers per list and unsubscribes, read through the consent module's consentStats (never the tables), shown on the Overview.
 function installMarketingSection(dir: string): void {
-  cpSync(join(here, "../marketing"), dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(join(here, "../marketing"), dir);
   editFile(dir, "src/stats.ts", (s) => {
     s = replaceAnchor(s, SECTIONS, `    marketing: await (await import("./consent")).consentStats(now),\n${SECTIONS}`, "src/stats.ts");
     return replaceAnchor(s, KEYS, MARKETING_KEYS + KEYS, "src/stats.ts");
@@ -83,7 +83,7 @@ function installMarketingSection(dir: string): void {
 // #191, with --payments: the payments section (src/stats-payments.ts and its test), in readStats, in the no-person walk (its keys, the declared plan
 // names and a currency's shape) and on the Overview.
 function installPaymentsSection(dir: string, marketing: boolean): void {
-  cpSync(paymentsHere, dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(paymentsHere, dir);
   const STATS = "src/stats.ts";
   const edits: [string, string][] = [
     ['import type { SQL } from "void/db";\n', 'import type { SQL } from "void/db";\nimport { PAYMENTS_KEYS, PAYMENTS_META, paymentsStats } from "./stats-payments";\n'],
@@ -103,11 +103,21 @@ function installPaymentsSection(dir: string, marketing: boolean): void {
     const consent = '// The marketing section has its own test (tests/stats-marketing.test.ts), with the consent tables.\nvi.mock("../src/consent", () => ({ consentStats: async () => ({ lists: {}, subscribers: 0, unsubscribed30d: 0 }) }));\n';
     editFile(dir, P, (s) => replaceAnchor(s, P_IMPORT, consent + P_IMPORT, P));
   }
-  const PAGE = "pages/admin/overview.svelte", TABLES = "  <!-- zero-stack:stats-tables -->";
-  editFile(dir, PAGE, (s) => replaceAnchor(s, TABLES, BILLING + TABLES, PAGE));
+  const PAGE = "pages/admin/overview.svelte", TABLES = "  <!-- zero-stack:stats-tables -->", SCRIPT_END = "</script>\n";
+  editFile(dir, PAGE, (s) => replaceAnchor(replaceAnchor(s, SCRIPT_END, MONEY + SCRIPT_END, PAGE), TABLES, BILLING + TABLES, PAGE));
 }
 
-// The Billing tables and the MRR lines. Amounts are minor units; the currency's own digits turn them into money.
+// Amounts are minor units; the currency's own digits turn them into money. A function in the script, not a constant declared in the markup:
+// Svelte 5.62 warns on `{@const}` (svelte-check fails on warnings) and its replacement, `{const f = $derived(...)}`, does not parse before 5.56,
+// which the app's svelte range (create-void's ^5.53.9) allows. See docs/facts.md.
+const MONEY = `
+  const money = (amount: number, currency: string) => {
+    const f = new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() });
+    return f.format(amount / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2));
+  };
+`;
+
+// The Billing tables and the MRR lines.
 const BILLING = `  {#if stats.payments}
     <table>
       <caption>Billing</caption>
@@ -141,8 +151,7 @@ const BILLING = `  {#if stats.payments}
     </table>
     {#if stats.payments.mrr}
       {#each stats.payments.mrr as m (m.currency)}
-        {@const f = new Intl.NumberFormat("en-US", { style: "currency", currency: m.currency.toUpperCase() })}
-        <p>Monthly recurring revenue ({m.currency.toUpperCase()}): <data value={m.amount}>{f.format(m.amount / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2))}</data></p>
+        <p>Monthly recurring revenue ({m.currency.toUpperCase()}): <data value={m.amount}>{money(m.amount, m.currency)}</data></p>
       {/each}
       <p>Revenue is at list prices: discounts, tax and per-subscription prices are not included, and trials are left out.</p>
     {:else}

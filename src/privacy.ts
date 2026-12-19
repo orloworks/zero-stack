@@ -1,6 +1,7 @@
-import { cpSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Config, FeatureKey } from "./flags";
+import { copyNew } from "./installers/shared";
 
 // One line of the privacy data inventory: the add-on (its flag), what it stores, and who processes that data for the app.
 export type InventoryEntry = { addOn: string; label: string; stores: string; processor: string };
@@ -64,6 +65,6 @@ export const INVENTORY: readonly InventoryEntry[] = ${JSON.stringify(inventoryFo
 
 // --auth on svelte (#141): the /privacy and /terms drafts (app-owned pages), the data controller (src/app/legal.ts, app-owned) and the inventory.
 export function installLegal(dir: string, c: Config): void {
-  cpSync(join(import.meta.dir, "../template/legal/svelte"), dir, { recursive: true, force: false, errorOnExist: true });
+  copyNew(join(import.meta.dir, "../template/legal/svelte"), dir);
   writeFileSync(join(dir, "src/privacy-inventory.ts"), composeInventory(c));
 }

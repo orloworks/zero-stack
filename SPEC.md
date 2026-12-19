@@ -39,6 +39,8 @@ tests/
    --starter sqlite --deploy none --git`. It always installs and cannot be prevented.
 5. Apply installers by anchored string replace against the known generated output of the
    pinned version. A missing anchor is a hard error (caught by tests on every pin bump).
+   A template slice goes in with `copyNew` (`src/installers/shared.ts`): into the folders the app already has and never over a file, which
+   is a hard error too. It is not `cpSync` with `errorOnExist`, which refuses an existing folder on Bun 1.4 (see `docs/facts.md`).
 6. Run `vp check --fix` in the new app: untouched `create-void` output fails its own
    `vp check` on formatting in 11 files (see `docs/facts.md`). Re-test on every pin bump.
 7. Add `trustedDependencies: ["esbuild","workerd","sharp"]` to package.json (Void does
