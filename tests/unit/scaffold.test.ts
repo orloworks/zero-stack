@@ -936,12 +936,16 @@ test("svelte --stats --payments adds the payments section to readStats, the no-p
   expect(read("tests/stats.test.ts")).toContain('vi.mock("../src/stats-payments", ');
   const page = read("pages/admin/overview.svelte");
   for (const t of ["<caption>Billing</caption>", "Couldn't read prices from Stripe, so revenue is not shown.", "Revenue is at list prices", "  <!-- zero-stack:stats-tables -->"]) expect([t, page.includes(t)]).toEqual([t, true]);
+  // The MRR line formats through a function in the script: `{@const}` warns from Svelte 5.62 and a declaration tag does not parse before 5.56 (docs/facts.md).
+  expect(page).toContain('  const money = (amount: number, currency: string) => {\n    const f = new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() });\n    return f.format(amount / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2));\n  };\n</script>\n');
+  expect(page).toContain("<data value={m.amount}>{money(m.amount, m.currency)}</data>");
+  expect(page).not.toMatch(/\{@?const /);
   expect(read("AGENTS.md")).toContain("list-price MRR");
   const off = adminApp({ stats: true });
   await off.run();
   for (const f of ["src/stats-payments.ts", "tests/stats-payments.test.ts"]) expect([f, existsSync(join(off.dir, f))]).toEqual([f, false]);
   expect(readFileSync(join(off.dir, "src/stats.ts"), "utf8")).not.toContain("payments");
-  expect(readFileSync(join(off.dir, "pages/admin/overview.svelte"), "utf8")).not.toContain("Billing");
+  expect(readFileSync(join(off.dir, "pages/admin/overview.svelte"), "utf8")).not.toMatch(/Billing|money/);
   expect(readFileSync(join(off.dir, "AGENTS.md"), "utf8")).not.toContain("list-price MRR");
 });
 

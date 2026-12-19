@@ -103,11 +103,21 @@ function installPaymentsSection(dir: string, marketing: boolean): void {
     const consent = '// The marketing section has its own test (tests/stats-marketing.test.ts), with the consent tables.\nvi.mock("../src/consent", () => ({ consentStats: async () => ({ lists: {}, subscribers: 0, unsubscribed30d: 0 }) }));\n';
     editFile(dir, P, (s) => replaceAnchor(s, P_IMPORT, consent + P_IMPORT, P));
   }
-  const PAGE = "pages/admin/overview.svelte", TABLES = "  <!-- zero-stack:stats-tables -->";
-  editFile(dir, PAGE, (s) => replaceAnchor(s, TABLES, BILLING + TABLES, PAGE));
+  const PAGE = "pages/admin/overview.svelte", TABLES = "  <!-- zero-stack:stats-tables -->", SCRIPT_END = "</script>\n";
+  editFile(dir, PAGE, (s) => replaceAnchor(replaceAnchor(s, SCRIPT_END, MONEY + SCRIPT_END, PAGE), TABLES, BILLING + TABLES, PAGE));
 }
 
-// The Billing tables and the MRR lines. Amounts are minor units; the currency's own digits turn them into money.
+// Amounts are minor units; the currency's own digits turn them into money. A function in the script, not a constant declared in the markup:
+// Svelte 5.62 warns on `{@const}` (svelte-check fails on warnings) and its replacement, `{const f = $derived(...)}`, does not parse before 5.56,
+// which the app's svelte range (create-void's ^5.53.9) allows. See docs/facts.md.
+const MONEY = `
+  const money = (amount: number, currency: string) => {
+    const f = new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() });
+    return f.format(amount / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2));
+  };
+`;
+
+// The Billing tables and the MRR lines.
 const BILLING = `  {#if stats.payments}
     <table>
       <caption>Billing</caption>
@@ -141,8 +151,7 @@ const BILLING = `  {#if stats.payments}
     </table>
     {#if stats.payments.mrr}
       {#each stats.payments.mrr as m (m.currency)}
-        {@const f = new Intl.NumberFormat("en-US", { style: "currency", currency: m.currency.toUpperCase() })}
-        <p>Monthly recurring revenue ({m.currency.toUpperCase()}): <data value={m.amount}>{f.format(m.amount / 10 ** (f.resolvedOptions().maximumFractionDigits ?? 2))}</data></p>
+        <p>Monthly recurring revenue ({m.currency.toUpperCase()}): <data value={m.amount}>{money(m.amount, m.currency)}</data></p>
       {/each}
       <p>Revenue is at list prices: discounts, tax and per-subscription prices are not included, and trials are left out.</p>
     {:else}
