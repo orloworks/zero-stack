@@ -9,7 +9,7 @@ const CHECKOUT = "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 const SETUP_BUN = "oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2";
 const SETUP_NODE = "actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6";
 
-// --deploy-workflow (#168): `void init --github` at the pin (void 1.12.2, dist/init getWorkflowYaml, platform cloudflare, bun), copied rather than run
+// --deploy-workflow (#168): `void init --github` at the pin (void 1.21.1, unchanged from 1.12.2; dist/init getWorkflowYaml, platform cloudflare, bun), copied rather than run
 // because a new app's saved platform is `none` and init then asks for a Void platform. Changed to the owner's CI policy (github-actions-budget skill):
 // push to main plus workflow_dispatch only; `bun run verify` in the same job before the deploy; actions pinned to shas; no queued deploy is cancelled
 // (Void's cancel-in-progress could stop one mid-migration); DATABASE_URL dropped (the sqlite starter is D1).

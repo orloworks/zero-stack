@@ -61,8 +61,12 @@ function addAppScripts(targetDir: string, config: Config): void {
       ...(config.secrets && { "secrets:pull": "bun --no-env-file scripts/secrets.ts pull", "secrets:push": "bun --no-env-file scripts/secrets.ts push" }),
     });
     // Void does not handle bun script approvals.
+    // create-void writes `engines` only for an app that is not inside a repository, so `upgrade` (and a scaffold in a monorepo) would differ without this.
+    pkg.engines = { node: NODE_RANGE };
     pkg.trustedDependencies = TRUSTED_DEPENDENCIES;
     pkg.overrides = { ...pkg.overrides, ...OVERRIDES };
+    // bun leaves a direct dependency's own spec in place (the `vite` alias), so set those too.
+    for (const deps of [pkg.dependencies, pkg.devDependencies]) for (const [name, v] of Object.entries(OVERRIDES)) if (deps?.[name]) deps[name] = v;
   });
   // @void/svelte ships .ts source that imports with .ts extensions; svelte-check reports those unless the app allows them (which needs noEmit).
   if (config.framework === "svelte")

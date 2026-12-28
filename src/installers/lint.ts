@@ -36,14 +36,16 @@ const zeroStack = {
 
 const CF_IMPORT = 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";';
 
-// Runs for every framework: create-void 1.12's lint block extends Cloudflare's config, which the generated code would not pass as is.
+const TYPE_CHECK = "options: { typeAware: true, typeCheck: true },";
+
+// Runs for every framework: create-void's lint block extends Cloudflare's config, which the generated code would not pass as is.
 export function installLint(dir: string): void {
   const f = "vite.config.ts";
   editFile(dir, f, (s) => {
     s = replaceAnchor(s, "export default defineConfig(", `${LAYER}export default defineConfig(`, f);
     s = replaceAnchor(s, "extends: [cloudflare],", "extends: [cloudflare, zeroStack],", f);
     s = replaceAnchor(s, CF_IMPORT, `${CF_IMPORT}\nimport type { OxlintConfig } from "vite-plus/lint";`, f);
-    // Cloudflare's config already lists type-aware rules (no-floating-promises, no-unsafe-*); this turns on the full type check, tests and config included.
-    return replaceAnchor(s, "lint: {", "lint: {\n    options: { typeAware: true, typeCheck: true },", f);
+    // Cloudflare's config already lists type-aware rules (no-floating-promises, no-unsafe-*); create-void turns on the full type check, tests and config included; fail if it stops.
+    return replaceAnchor(s, TYPE_CHECK, TYPE_CHECK, f);
   });
 }

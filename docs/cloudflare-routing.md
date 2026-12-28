@@ -1,4 +1,4 @@
-## Cloudflare routing (Void 1.12.2)
+## Cloudflare routing (Void 1.21.1)
 
 Rules, in order:
 
@@ -7,7 +7,7 @@ Rules, in order:
 3. Brownfield `@cloudflare/vite-plugin` apps: use Void's `migrate-vite-cloudflare-to-void` skill.
 4. Never create wrangler files. Void migrates a root `wrangler.jsonc` into `void.config.ts` itself. Extra bindings go under `cloudflare:` in `void.config.ts`.
 
-Table checked against the `void@1.12.2` package docs (re-checked 2026-11-28 against the pages that changed from 1.11.0: queues, email sending, database, domains, type safety; no row changed) (the `CREATE_VOID` pin; this repo has no `void` install, so read them with `npm pack void@<pin>`). Void docs links are https://void.cloud/<path>; the same pages ship in `node_modules/void/docs/` (a `.md` file per path). Status `unverified: read docs first` means not confirmed against the package docs: read the linked docs before using it. Read this table before saying Void does or doesn't cover something.
+Table checked against the `void@1.21.1` package docs (2026-12-28: Workflows now has a Void module; feature flags added) (earlier: `void@1.12.2`, re-checked 2026-11-28 against the pages that changed from 1.11.0: queues, email sending, database, domains, type safety; no row changed) (the `CREATE_VOID` pin; this repo has no `void` install, so read them with `npm pack void@<pin>`). Void docs links are https://void.cloud/<path>; the same pages ship in `node_modules/void/docs/` (a `.md` file per path). Status `unverified: read docs first` means not confirmed against the package docs: read the linked docs before using it. Read this table before saying Void does or doesn't cover something.
 
 Inferred bindings (`DB`, `KV`, `STORAGE`, `AI`, `QUEUE_*`, Durable Objects) are detected from imports and provisioned by `void deploy` (reference/resource-inference). Any other Cloudflare binding is a pass-through: declare it under `cloudflare:` in `void.config.ts` (any Wrangler field is passed through, typed on `c.env` after `void prepare`), and you create the resource yourself.
 
@@ -33,7 +33,8 @@ Inferred bindings (`DB`, `KV`, `STORAGE`, `AI`, `QUEUE_*`, Durable Objects) are 
 | Visitor geo (country, colo) | `request.cf` | `c.req.raw.cf` in a handler (Void's own auth reads `request.cf`; not covered in Void docs) | https://developers.cloudflare.com/workers/runtime-apis/request/#incomingrequestcfproperties | verified in runtime source |
 | Rate limiting | Rate Limiting binding | pass-through via `cloudflare: { ratelimits: [...] }` | https://void.cloud/guide/type-safety | verified |
 | Vector search | Vectorize | pass-through via `cloudflare:` in `void.config.ts` | https://developers.cloudflare.com/vectorize/ | verified (pass-through; not provisioned) |
-| Multi-step durable jobs | Workflows | may leave Void | https://developers.cloudflare.com/workflows/ | unverified: read docs first |
+| Multi-step durable jobs | Workflows | `workflows/`, `void/workflows` (`defineWorkflow`) | https://void.cloud/guide/workflows | verified |
+| Feature flags | Flagship | `void/flags` (`defineFlags`); a direct deploy needs an existing app in `cloudflare.flagship` | https://void.cloud/guide/flags | verified |
 | Stateful agents | Agents SDK | may leave Void | https://developers.cloudflare.com/agents/ | unverified: read docs first |
 | Raw containers | Containers | may leave Void; try `void/sandbox` first | https://developers.cloudflare.com/containers/ | unverified: read docs first |
 | Headless browser | Browser Rendering | pass-through via `cloudflare: { browser: ... }` | https://developers.cloudflare.com/browser-rendering/ | verified (pass-through; not provisioned) |
