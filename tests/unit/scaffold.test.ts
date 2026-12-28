@@ -43,8 +43,8 @@ test("wrong Node version exits 1 with the supported range", () => {
   expect(r.stderr.toString()).toContain("^24.22 || >=26.12");
 });
 
-// Shaped like create-void 1.12's vite.config.ts: the lint layer anchors on `export default defineConfig(` and `extends: [cloudflare],`.
-const VITE = 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";\nimport { defineConfig } from "vite-plus";\n\nexport default defineConfig({\n  lint: {\n    extends: [cloudflare],\n  },\n  plugins: [],\n});\n';
+// Shaped like create-void 1.21's vite.config.ts: the lint layer anchors on `export default defineConfig(` and `extends: [cloudflare],`.
+const VITE = 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";\nimport { defineConfig } from "vite-plus";\n\nexport default defineConfig({\n  lint: {\n    options: { typeAware: true, typeCheck: true },\n    extends: [cloudflare],\n  },\n  plugins: [],\n});\n';
 
 function seeded(agents: string, scripts: object = { postinstall: "void prepare" }) {
   const dir = join(tmp(), "app");

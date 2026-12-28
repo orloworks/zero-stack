@@ -171,3 +171,12 @@ Email templates are Svelte components, rendered with `svelte/server` in the Work
 - **Runs under `vp dev`:** a `--stats` svelte scaffold with `{ name: "STATS_RATE_LIMIT", namespace_id: "1901", simple: { limit: 3, period: 60 } }` and a probe route calling `c.env.STATS_RATE_LIMIT.limit({ key: "probe" })` answered `success: true` three times, then `false` twice.
 - **Reaches the build:** `vp build` exits 0 and `dist/ssr/wrangler.json` holds `ratelimits: [{ name: "STATS_RATE_LIMIT", namespace_id: "1901", simple: { limit: 3, period: 60 } }]` unchanged. So the spec's D1 counter fallback is not needed.
 - **Namespaces are per account, not per Worker** (Cloudflare, workers/runtime-apis/bindings/rate-limit): two bindings with the same `namespace_id` on one account share counters for a key across Workers. `period` must be 10 or 60; limits are approximate and per Cloudflare location. Not checked here: the deployed binding (no deploy).
+
+## create-void 1.21.1: what the pin needed (2026-12-28)
+
+- create-void writes `options: { typeAware: true, typeCheck: true },` itself; `installLint` now only asserts it.
+- void 1.21.1 declares `better-auth ^1.7.31`: `PAYMENTS_DEPS` and the override moved to 1.7.32. The `@cloudflare/vite-plugin` 2.0.0-rc.7 override (#208) is dropped.
+- `svelte` 5.62.0 warns on `{@const}` (the `--stats` admin page), so `svelte-check --fail-on-warnings` fails: overridden to 5.61.1.
+- `vite-plus` 1.12.0 (oxfmt 0.84.0) formats `.svelte` files (0.83.0 skips them): the scaffold's `vp check --fix` rewraps template pages and `tests/settings-pages.test.ts`
+  fails. Overridden to 1.11.1 with `vite` at core 8.4.4001. bun keeps a direct dependency's own `vite` alias, so the pipeline writes overrides into direct specs too.
+- create-void 1.21.1 runs `vp` itself and writes `engines` only when the new app is not inside a repository. `upgrade` scaffolds into a git-ignored folder of the app, so every step of that scaffold gets the empty `.git` marker (not only `vp`), and the pipeline sets `engines` itself.

@@ -9,11 +9,11 @@ import { editInstead, scaffoldOwned } from "./ownership";
 const GUIDE = "https://github.com/orloworks/zero-stack/blob/main/docs/upgrading.md";
 const git = (cwd: string, args: string[]) => Bun.spawnSync(["git", ...args], { cwd, stdout: "pipe", stderr: "pipe" });
 
-// vp reads .gitignore files from every parent folder, and the app's own ignores this nested app, so its formatter would find nothing to format. An empty
-// .git folder marks a repository boundary for that one step; it is removed straight after (the base copy skips it anyway).
+// vp (which create-void runs too) reads .gitignore files from every parent folder, and the app's own ignores this nested app, so its formatter would find
+// nothing to format. An empty .git folder marks a repository boundary for each step; it is removed straight after (the base copy skips it anyway).
 const nestedRun: Run = async (cmd, cwd) => {
   const marker = join(cwd, ".git");
-  const mark = cmd[0]!.endsWith("/vp") && !existsSync(marker);
+  const mark = !existsSync(marker);
   if (mark) mkdirSync(marker);
   try {
     await run(cmd, cwd);

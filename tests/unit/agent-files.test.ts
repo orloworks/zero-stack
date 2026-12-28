@@ -16,7 +16,7 @@ const fake = (dir: string) => async (cmd: string[]) => {
     writeFileSync(join(dir, "package.json"), JSON.stringify({ scripts: { postinstall: "void prepare" }, devDependencies: {} }));
     writeFileSync(join(dir, "AGENTS.md"), "# Void\nvoid section\n<!--/injected-by-void-->\n");
     writeFileSync(join(dir, "tsconfig.json"), '{"compilerOptions":{},"include":["src"]}');
-    writeFileSync(join(dir, "vite.config.ts"), 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";\nexport default defineConfig({\n  lint: {\n    extends: [cloudflare],\n  },\n});\n');
+    writeFileSync(join(dir, "vite.config.ts"), 'import cloudflare from "@cloudflare/oxlint-config/vite-plus";\nexport default defineConfig({\n  lint: {\n    options: { typeAware: true, typeCheck: true },\n    extends: [cloudflare],\n  },\n});\n');
   }
 };
 
